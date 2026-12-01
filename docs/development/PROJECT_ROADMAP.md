@@ -11,7 +11,7 @@
 
 | Layer | Technology | Rationale |
 |-------|-----------|-----------|
-| Backend | Kotlin 1.9 + Spring Boot 3.x | JVM enterprise ecosystem, coroutines, null-safety |
+| Backend | Kotlin 2 + Spring Boot 4.x | JVM enterprise ecosystem, coroutines, null-safety |
 | Frontend | React 18 + TypeScript | Стандарт для интерактивных SPA |
 | Charts | Apache ECharts 5 | Drill-down, rich API, 40+ chart types |
 | Scripting | GraalJS (backend) + eval-free sandbox (frontend) | JS как единый язык скриптов |

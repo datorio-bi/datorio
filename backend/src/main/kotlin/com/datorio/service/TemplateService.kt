@@ -5,10 +5,10 @@ import com.datorio.model.dto.*
 import com.datorio.repository.ReportRepository
 import com.datorio.repository.SavedQueryRepository
 import com.datorio.model.dto.ContainerRequest
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
-import com.fasterxml.jackson.module.kotlin.readValue
+import com.datorio.json.toLongOrZero
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
+import tools.jackson.module.kotlin.readValue
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
@@ -442,9 +442,9 @@ class TemplateService(
             ?: return chartConfig
         val ids = root.get(from)?.takeIf { it.isArray } ?: return chartConfig
         val mapped = objectMapper.createArrayNode()
-        ids.forEach { node -> map(node.asLong())?.let { mapped.add(it) } }
+        ids.forEach { node -> map(node.toLongOrZero())?.let { mapped.add(it) } }
         root.remove(from)
-        root.set<ArrayNode>(to, mapped)
+        root.set(to, mapped)
         return objectMapper.writeValueAsString(root)
     }
 

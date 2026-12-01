@@ -4,7 +4,7 @@ import com.datorio.model.OutputFormat
 import com.datorio.model.WidgetType
 import com.datorio.model.dto.*
 import com.datorio.repository.ReportSnapshotRepository
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import org.apache.poi.ss.usermodel.CellType
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.slf4j.LoggerFactory

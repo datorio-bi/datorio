@@ -6,8 +6,8 @@ import com.datorio.model.dto.*
 import com.datorio.repository.*
 import com.datorio.query.ReadOnlySql
 import com.datorio.query.compiler.ParameterResolver
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional

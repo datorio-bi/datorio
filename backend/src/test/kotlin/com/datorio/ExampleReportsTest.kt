@@ -1,8 +1,8 @@
 package com.datorio
 
 import com.datorio.model.dto.*
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
@@ -43,7 +43,7 @@ class ExampleReportsTest {
                 assertNotNull(source, where)
                 assertTrue(a.targetWidgetSortOrders!!.split(",").all { it.toInt() in bySortOrder }, where)
                 assertTrue(source!!.rawSql!!.contains("AS `${a.sourceField}`"), "$where: ${a.sourceField}")
-                assertTrue(mapper.readTree(a.config)["paramName"].asText() in names, where)
+                assertTrue(mapper.readTree(a.config)["paramName"].asString() in names, where)
             }
         }
     }

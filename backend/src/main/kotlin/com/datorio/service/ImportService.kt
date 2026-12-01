@@ -4,7 +4,10 @@ import com.datorio.datasource.ConnectionManager
 import com.datorio.model.*
 import com.datorio.model.dto.*
 import com.datorio.repository.*
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.datorio.json.children
+import com.datorio.json.textOrEmpty
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.json.JsonMapper
 import org.apache.commons.csv.CSVFormat
 import org.apache.poi.ss.usermodel.CellType
 import org.apache.poi.ss.usermodel.DateUtil
@@ -42,7 +45,8 @@ class ImportService(
     private val connectionManager: ConnectionManager,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val jsonMapper = ObjectMapper()
+    // With the Jackson 2 defaults (content after the root value ignored and the like), as before Jackson 3
+    private val jsonMapper: ObjectMapper = JsonMapper.builder().configureForJackson2().build()
     private val zeroPaddedFormat = Regex("0+")  // number format of codes such as "00000"
 
     // ── Source CRUD ───────────────────────────────────────────────────────────
@@ -595,8 +599,8 @@ class ImportService(
             // them into every row so mappings like sourceColumn="date" work for fields
             // that sit at the JSON root rather than inside the nested array.
             val rootContext = mutableMapOf<String, String>()
-            rootNode.fields().forEach { (k, v) ->
-                if (v.isValueNode && !v.isNull) rootContext[k] = v.asText().trim()
+            rootNode.properties().forEach { (k, v) ->
+                if (v.isValueNode && !v.isNull) rootContext[k] = v.asString().trim()
             }
 
             // Navigate to nested array using dot-path with * wildcards.
@@ -617,7 +621,7 @@ class ImportService(
     }
 
     private fun collectJsonPath(
-        node: com.fasterxml.jackson.databind.JsonNode,
+        node: tools.jackson.databind.JsonNode,
         parts: List<String>,
         idx: Int,
         context: Map<String, String>,
@@ -635,8 +639,8 @@ class ImportService(
                     if (!elem.isObject) continue
                     val map = mutableMapOf<String, String?>()
                     map.putAll(context)
-                    elem.fields().forEach { (k, v) ->
-                        map[k] = if (v.isNull || v.isMissingNode) null else v.asText().trim().ifEmpty { null }
+                    elem.properties().forEach { (k, v) ->
+                        map[k] = if (v.isNull || v.isMissingNode) null else v.textOrEmpty().trim().ifEmpty { null }
                     }
                     result.add(map)
                 }
@@ -648,7 +652,7 @@ class ImportService(
         if (part == "*") {
             // Iterate all keys; column name = previous path part
             val colName = if (idx > 0) parts[idx - 1] else "key"
-            node.fields().forEach { (key, child) ->
+            node.properties().forEach { (key, child) ->
                 collectJsonPath(child, parts, idx + 1, context + (colName to key), result, source, maxRows)
             }
         } else {
@@ -658,7 +662,7 @@ class ImportService(
     }
 
     private fun parseJsonArray(
-        rootNode: com.fasterxml.jackson.databind.JsonNode,
+        rootNode: tools.jackson.databind.JsonNode,
         source: ImportSource,
         maxRows: Int,
     ): List<Map<String, String?>> {
@@ -672,15 +676,15 @@ class ImportService(
                 val elem = rootNode.get(i)
                 if (!elem.isObject) continue
                 val map = mutableMapOf<String, String?>()
-                elem.fields().forEach { (k, v) ->
-                    map[k] = if (v.isNull || v.isMissingNode) null else v.asText().trim().ifEmpty { null }
+                elem.properties().forEach { (k, v) ->
+                    map[k] = if (v.isNull || v.isMissingNode) null else v.textOrEmpty().trim().ifEmpty { null }
                 }
                 result.add(map)
             }
         } else if (firstElem.isArray) {
             val headerIdx = source.headerRow - 1
             if (headerIdx >= rootNode.size()) throw IllegalArgumentException("Header row ${source.headerRow} not found in JSON")
-            val headers = rootNode.get(headerIdx).map { it.asText().trim() }
+            val headers = rootNode.get(headerIdx).children().map { it.textOrEmpty().trim() }
             val dataStart = headerIdx + 1 + source.skipRows
             for (i in dataStart until rootNode.size()) {
                 if (result.size >= maxRows) break
@@ -690,7 +694,7 @@ class ImportService(
                 headers.forEachIndexed { ci, h ->
                     if (h.isNotEmpty()) {
                         val v = elem.get(ci)
-                        map[h] = if (v == null || v.isNull) null else v.asText().trim().ifEmpty { null }
+                        map[h] = if (v == null || v.isNull) null else v.textOrEmpty().trim().ifEmpty { null }
                     }
                 }
                 result.add(map)

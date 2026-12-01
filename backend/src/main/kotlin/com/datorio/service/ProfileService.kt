@@ -26,7 +26,7 @@ class ProfileService(
             "New password must be at least 6 characters"
         }
 
-        user.passwordHash = passwordEncoder.encode(request.newPassword)
+        user.passwordHash = passwordEncoder.encode(request.newPassword)!!
         user.updatedAt = OffsetDateTime.now()
         userRepository.save(user)
 

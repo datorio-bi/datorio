@@ -42,8 +42,9 @@ spring:
         size: 4   # report schedules, data alerts and the live update heartbeat must not wait for one another
 
   jackson:
-    serialization:
-      write-dates-as-timestamps: false
+    # The defaults Spring Boot gave Jackson 2 (dates as ISO text, unknown properties ignored, properties
+    # in declaration order), so the API answers keep their shape
+    use-jackson2-defaults: true
     default-property-inclusion: non_null
 
 # ── Server ──
@@ -128,12 +129,6 @@ management:
   endpoint:
     health:
       show-details: when-authorized
-    prometheus:
-      enabled: true
-  metrics:
-    export:
-      prometheus:
-        enabled: true
 
 # ── OpenAPI / Swagger ──
 springdoc:

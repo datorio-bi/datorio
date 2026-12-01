@@ -35,6 +35,9 @@ class SchemaService(
     /**
      * Get schema metadata for a datasource. Uses cache when available.
      */
+    // The cache refresh below is a call inside this class, so its own @Transactional is not applied:
+    // without a transaction here the delete of an expired cache failed
+    @Transactional
     fun getSchema(datasourceId: Long, forceRefresh: Boolean = false): SchemaInfoResponse {
         val ds = dataSourceRepository.findById(datasourceId)
             .orElseThrow { NoSuchElementException("DataSource not found: $datasourceId") }
@@ -56,6 +59,7 @@ class SchemaService(
     /**
      * Get columns for a specific table.
      */
+    @Transactional
     fun getTableColumns(datasourceId: Long, tableName: String, schema: String? = null): List<ColumnMetadata> {
         val schemaInfo = getSchema(datasourceId)
         return schemaInfo.tables

@@ -1,6 +1,9 @@
 package com.datorio.scripting
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.datorio.json.children
+import com.datorio.json.textOrEmpty
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.json.JsonMapper
 import org.graalvm.polyglot.Context
 import org.graalvm.polyglot.Engine
 import org.graalvm.polyglot.EnvironmentAccess
@@ -22,7 +25,7 @@ import java.util.concurrent.TimeoutException
 
 /**
  * Sandboxed JavaScript execution engine for untrusted, user-supplied chart-transform
- * scripts, built on GraalJS (org.graalvm.polyglot 24.0.2, Community edition).
+ * scripts, built on GraalJS (org.graalvm.polyglot 25.0, Community edition).
  *
  * Threat model: EVERY script is treated as hostile. The guest must not be able to reach
  * any Java type, the filesystem, the network, processes, threads, the environment, or
@@ -65,7 +68,8 @@ class ScriptEngine(
     @SpringValue("\${datorio.scripting.max-concurrent:4}") private val maxConcurrent: Int
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val mapper = ObjectMapper()
+    // With the Jackson 2 defaults (content after the root value ignored and the like), as before Jackson 3
+    private val mapper: ObjectMapper = JsonMapper.builder().configureForJackson2().build()
 
     // Single shared engine -> warm startup. Contexts are created per execution (see execute()).
     private val graalEngine: Engine = Engine.newBuilder("js")
@@ -426,22 +430,22 @@ class ScriptEngine(
             val outputNode = tree.get("output")
             val logsNode = tree.get("logs")
 
-            val logs = logsNode?.map { it.asText() } ?: emptyList()
-            val columns = outputNode?.get("columns")?.takeIf { !it.isNull }?.map { it.asText() }
-            val rows = outputNode?.get("rows")?.takeIf { !it.isNull }?.map { row ->
-                row.map { cell ->
+            val logs = logsNode?.children()?.map { it.textOrEmpty() } ?: emptyList()
+            val columns = outputNode?.get("columns")?.takeIf { !it.isNull }?.children()?.map { it.textOrEmpty() }
+            val rows = outputNode?.get("rows")?.takeIf { !it.isNull }?.children()?.map { row ->
+                row.children().map { cell ->
                     when {
                         cell.isNull -> null
                         cell.isNumber -> cell.numberValue()
                         cell.isBoolean -> cell.booleanValue()
-                        else -> cell.asText()
+                        else -> cell.textOrEmpty()
                     }
                 }
             }
             val result = outputNode?.get("result")?.let {
                 when {
                     it.isNull -> null
-                    it.isTextual -> it.asText()
+                    it.isString -> it.asString()
                     it.isNumber -> it.numberValue()
                     it.isBoolean -> it.booleanValue()
                     else -> mapper.treeToValue(it, Any::class.java)

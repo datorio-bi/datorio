@@ -20,7 +20,7 @@ kotlin {
 
 dependencies {
     // ── Spring Boot Core ──
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -29,10 +29,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-cache")
 
     // ── Kotlin ──
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
+    implementation("tools.jackson.module:jackson-module-kotlin")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor:1.8.1")
 
     // ── Database Drivers ──
     // PostgreSQL — as metadata store AND as user data source
@@ -42,44 +40,44 @@ dependencies {
         // Use the HTTP client implementation
         exclude(group = "org.apache.httpcomponents.client5")
     }
-    implementation("org.apache.httpcomponents.client5:httpclient5:5.3.1")
+    // The version comes from Spring Boot
+    implementation("org.apache.httpcomponents.client5:httpclient5")
 
     // ── Connection Pooling ──
     implementation("com.zaxxer:HikariCP")
 
     // ── JWT ──
-    implementation("io.jsonwebtoken:jjwt-api:0.12.6")
-    runtimeOnly("io.jsonwebtoken:jjwt-impl:0.12.6")
-    runtimeOnly("io.jsonwebtoken:jjwt-jackson:0.12.6")
+    implementation("io.jsonwebtoken:jjwt-api:0.13.0")
+    runtimeOnly("io.jsonwebtoken:jjwt-impl:0.13.0")
+    runtimeOnly("io.jsonwebtoken:jjwt-jackson:0.13.0")
 
     // ── JavaScript Scripting Engine (GraalJS) ──
-    implementation("org.graalvm.polyglot:polyglot:24.0.2")
-    implementation("org.graalvm.polyglot:js:24.0.2")
+    implementation("org.graalvm.polyglot:polyglot:25.0.5.1")
+    implementation("org.graalvm.polyglot:js:25.0.5.1")
 
     // ── Export / Import ──
-    implementation("org.apache.poi:poi-ooxml:5.3.0")  // Excel
-    implementation("org.apache.commons:commons-csv:1.11.0")  // CSV/TSV parsing
-    implementation("jakarta.mail:jakarta.mail-api:2.1.3")
-    implementation("org.eclipse.angus:angus-mail:2.0.3")
+    implementation("org.apache.poi:poi-ooxml:5.5.1")  // Excel
+    implementation("org.apache.commons:commons-csv:1.14.1")  // CSV/TSV parsing
+    implementation("jakarta.mail:jakarta.mail-api")
+    implementation("org.eclipse.angus:angus-mail")
     // PDF is generated client-side (html2canvas + jsPDF), no backend PDF library needed
 
     // ── Caching ──
-    implementation("com.github.ben-manes.caffeine:caffeine:3.1.8")
+    implementation("com.github.ben-manes.caffeine:caffeine")
 
     // ── API Documentation ──
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.6.0")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
 
     // ── Database Migration ──
-    implementation("org.flywaydb:flyway-core")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
 
     // ── Testing ──
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")
-    testImplementation("org.testcontainers:postgresql:1.20.3")
-    testImplementation("org.testcontainers:clickhouse:1.20.3")
-    testImplementation("org.testcontainers:junit-jupiter:1.20.3")
-    testImplementation("org.mockito.kotlin:mockito-kotlin:5.2.1")
+    // jdbc:tc:postgresql in src/test/resources/application.yml when SPRING_DATASOURCE_URL is not set
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.mockito.kotlin:mockito-kotlin:6.4.0")
 }
 
 tasks.withType<Test> {

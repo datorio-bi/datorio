@@ -1,10 +1,11 @@
+# Overrides src/main/resources/application.yml for the "test" profile of the Spring context tests
 spring:
-  profiles:
-    active: test
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:tc:postgresql:18:///datorio_test}
     username: ${DB_USER:test}
     password: ${DB_PASSWORD:test}
+    # Empty: the driver follows the URL (the main config names the PostgreSQL one, jdbc:tc needs Testcontainers)
+    driver-class-name: ""
   jpa:
     hibernate:
       ddl-auto: validate

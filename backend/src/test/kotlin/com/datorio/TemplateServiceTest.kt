@@ -5,7 +5,7 @@ import com.datorio.model.dto.*
 import com.datorio.repository.ReportRepository
 import com.datorio.repository.SavedQueryRepository
 import com.datorio.service.*
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -62,12 +62,12 @@ class TemplateServiceTest {
         val drill = config.actions[0]
         assertEquals(0, drill.sourceWidgetSortOrder)
         assertEquals("1", drill.targetWidgetSortOrders)
-        assertEquals("category", mapper.readTree(drill.config)["paramName"].asText())
+        assertEquals("category", mapper.readTree(drill.config)["paramName"].asString())
         assertEquals("*,-1", config.actions[1].targetWidgetSortOrders)
         // A button keeps the widgets it toggles by sortOrder; an id of no widget of the report is dropped
         val button = mapper.readTree(config.widgets[2].chartConfig)
         assertNull(button["toggleWidgetIds"])
-        assertEquals(listOf(1), button["toggleWidgetSortOrders"].map { it.asInt() })
+        assertEquals(listOf(1), button["toggleWidgetSortOrders"].values().map { it.asInt() })
     }
 
     @Test
@@ -116,7 +116,7 @@ class TemplateServiceTest {
         verify(reportService).updateWidget(eq(502L), update.capture(), eq(1L))
         val button = mapper.readTree(update.firstValue.chartConfig)
         assertNull(button["toggleWidgetSortOrders"])
-        assertEquals(listOf(501L), button["toggleWidgetIds"].map { it.asLong() })
+        assertEquals(listOf(501L), button["toggleWidgetIds"].values().map { it.asLong() })
     }
 
     @Test

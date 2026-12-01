@@ -182,7 +182,7 @@ The response reports the rows imported and failed; `GET /api/import/logs/{id}/er
 
 | Component | Technology |
 |-----------|------------|
-| Backend | Kotlin, Spring Boot 3 |
+| Backend | Kotlin, Spring Boot 4 |
 | Frontend | React, TypeScript |
 | Charts | Apache ECharts 5 |
 | Scripting | GraalJS (server), sandbox (client) |

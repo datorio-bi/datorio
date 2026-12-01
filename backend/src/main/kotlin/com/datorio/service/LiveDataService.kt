@@ -1,7 +1,7 @@
 package com.datorio.service
 
 import com.datorio.model.dto.RenderReportResponse
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service

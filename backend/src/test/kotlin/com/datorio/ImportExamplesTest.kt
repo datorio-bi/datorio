@@ -3,7 +3,7 @@ package com.datorio
 import com.datorio.model.*
 import com.datorio.repository.*
 import com.datorio.service.*
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
@@ -26,22 +26,22 @@ class ImportExamplesTest {
         val json = jacksonObjectMapper().readTree(examples.resolve("sales-import-source.json").toFile())
         val source = ImportSource(
             id = 1L,
-            name = json["name"].asText(),
+            name = json["name"].asString(),
             datasource = mock(),
-            sourceFormat = json["sourceFormat"].asText(),
-            sheetName = json["sheetName"].asText(),
-            targetSchema = json["targetSchema"].asText(),
-            targetTable = json["targetTable"].asText(),
+            sourceFormat = json["sourceFormat"].asString(),
+            sheetName = json["sheetName"].asString(),
+            targetSchema = json["targetSchema"].asString(),
+            targetTable = json["targetTable"].asString(),
             strictColumns = json["strictColumns"].asBoolean(),
         )
         json["mappings"].forEach { m ->
             source.mappings.add(ImportSourceMapping(
                 source = source,
-                sourceColumn = m["sourceColumn"].asText(),
-                targetColumn = m["targetColumn"].asText(),
-                dataType = m["dataType"].asText(),
+                sourceColumn = m["sourceColumn"].asString(),
+                targetColumn = m["targetColumn"].asString(),
+                dataType = m["dataType"].asString(),
                 nullable = m["nullable"].asBoolean(),
-                dateFormat = m["dateFormat"].takeUnless { it.isNull }?.asText(),
+                dateFormat = m["dateFormat"].takeUnless { it.isNull }?.asString(),
             ))
         }
         val sourceRepo: ImportSourceRepository = mock()
