@@ -4,6 +4,7 @@ import com.datorio.model.*
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import org.springframework.stereotype.Repository
@@ -54,7 +55,11 @@ interface SchemaCacheRepository : JpaRepository<SchemaCache, Long> {
         datasourceId: Long, schemaName: String?, tableName: String
     ): SchemaCache?
 
-    fun deleteByDatasourceId(datasourceId: Long)
+    // One DELETE run at once: a derived delete removes the rows only at the commit, after the new rows
+    // of the refresh were inserted, and the unique key on (datasource, schema, table) refused them
+    @Modifying
+    @Query("DELETE FROM SchemaCache s WHERE s.datasource.id = :dsId")
+    fun deleteByDatasourceId(@Param("dsId") datasourceId: Long)
 
     @Query("SELECT s FROM SchemaCache s WHERE s.datasource.id = :dsId AND s.cachedAt > :since")
     fun findFreshCache(

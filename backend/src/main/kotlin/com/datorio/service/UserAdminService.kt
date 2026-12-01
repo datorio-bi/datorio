@@ -57,7 +57,7 @@ class UserAdminService(
         val user = User(
             username = request.username,
             email = request.email,
-            passwordHash = passwordEncoder.encode(request.password),
+            passwordHash = passwordEncoder.encode(request.password)!!,
             displayName = request.displayName,
             isActive = request.isActive
         )
@@ -110,7 +110,7 @@ class UserAdminService(
     @Transactional
     fun resetPassword(id: Long, request: AdminResetPasswordRequest, adminUsername: String) {
         val user = getEntity(id)
-        user.passwordHash = passwordEncoder.encode(request.newPassword)
+        user.passwordHash = passwordEncoder.encode(request.newPassword)!!
         user.updatedAt = OffsetDateTime.now()
         userRepository.save(user)
 

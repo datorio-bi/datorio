@@ -7,6 +7,13 @@ import { useTranslation } from 'react-i18next'
 import { SUPPORTED_LANGUAGES } from '@/i18n'
 import toast from 'react-hot-toast'
 
+// A page of this site only: "//host", "/\host" and a path with a tab or line break (the browser drops them,
+// "/\t/host" becomes "//host") would lead to another site after the login
+function pageAfterLogin(next: string | null | undefined): string {
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/login')) return '/'
+  return [...next].some(c => c === '\\' || c.charCodeAt(0) < 32) ? '/' : next
+}
+
 export default function LoginPage() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -26,7 +33,7 @@ export default function LoginPage() {
       // Back to the page that asked for the login: the route guard passes it in the state, the session expiry in ?next=
       const next = (location.state as { from?: string } | null)?.from
         || new URLSearchParams(location.search).get('next')
-      navigate(next && next.startsWith('/') && !next.startsWith('/login') ? next : '/', { replace: true })
+      navigate(pageAfterLogin(next), { replace: true })
     } catch (err: unknown) {
       const response = (err as { response?: { status?: number; data?: { message?: string } } })?.response
       // 401 is a wrong user name or password; no answer or a 5xx means the server is not available

@@ -7,8 +7,8 @@ import com.datorio.model.dto.JobTaskStatus
 import com.datorio.model.dto.RunJobResponse
 import com.datorio.repository.ReportWidgetRepository
 import com.datorio.repository.UserRepository
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager

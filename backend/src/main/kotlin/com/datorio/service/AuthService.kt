@@ -62,7 +62,7 @@ class AuthService(
         val user = User(
             username = request.username,
             email = request.email,
-            passwordHash = passwordEncoder.encode(request.password),
+            passwordHash = passwordEncoder.encode(request.password)!!,
             displayName = request.displayName
         )
         user.roles.add(viewerRole)

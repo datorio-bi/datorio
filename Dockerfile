@@ -3,7 +3,8 @@
 # ══════════════════════════════════════════════
 
 # ── Stage 1: Build Backend ──
-FROM gradle:8.10-jdk21 AS backend-build
+# The Gradle of the image is the version of gradle/wrapper/gradle-wrapper.properties
+FROM gradle:9.9.3-jdk21 AS backend-build
 WORKDIR /app
 COPY settings.gradle.kts build.gradle.kts ./
 COPY gradle ./gradle
@@ -15,7 +16,7 @@ COPY backend/src ./backend/src
 RUN gradle :backend:bootJar --no-daemon -x test
 
 # ── Stage 2: Build Frontend ──
-FROM node:20-alpine AS frontend-build
+FROM node:24-alpine AS frontend-build
 WORKDIR /app
 COPY frontend/package*.json ./
 RUN npm ci

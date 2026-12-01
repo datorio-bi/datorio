@@ -25,7 +25,7 @@ class AdminInitializer(
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Transactional
-    override fun run(args: ApplicationArguments?) {
+    override fun run(args: ApplicationArguments) {
         warnAboutExampleSecrets()
         if (userRepository.existsByUsername(adminUsername)) {
             log.info("Admin user '$adminUsername' already exists, skipping initialization")
@@ -38,7 +38,7 @@ class AdminInitializer(
         val admin = User(
             username = adminUsername,
             email = adminEmail,
-            passwordHash = passwordEncoder.encode(adminPassword),
+            passwordHash = passwordEncoder.encode(adminPassword)!!,
             displayName = "System Administrator"
         )
         admin.roles.add(adminRole)

@@ -7,7 +7,7 @@ import com.datorio.query.compiler.ParameterResolver
 import com.datorio.query.compiler.SqlCompiler
 import com.datorio.query.model.VisualQuery
 import com.datorio.repository.*
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service

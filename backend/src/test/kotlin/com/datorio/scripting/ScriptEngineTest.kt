@@ -158,8 +158,9 @@ class ScriptEngineTest {
 
     @Test
     fun `oversized result is rejected by the output cap`() {
-        // ~1 MB string, well over the 50 KB test cap.
-        val r = engine(maxOutputBytes = 50_000)
+        // ~1 MB string, well over the 50 KB test cap. Building it in a cold engine can take seconds,
+        // so the timeout is far above that and only the output cap can stop the script.
+        val r = engine(maxOutputBytes = 50_000, timeoutMs = 15_000)
             .execute("setOutput(new Array(1000000).fill('x').join(''));")
         assertFalse(r.success, "oversized output must be rejected")
         assertTrue(

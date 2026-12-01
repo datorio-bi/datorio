@@ -1,7 +1,7 @@
 package com.datorio.service
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.readValue
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
@@ -55,7 +55,8 @@ class AirflowClient(
     private val log = LoggerFactory.getLogger(javaClass)
 
     // Own mapper: the application one drops null fields, and Airflow expects "logical_date": null.
-    private val objectMapper = jacksonObjectMapper()
+    // With the Jackson 2 defaults (content after the root value ignored and the like), as before Jackson 3
+    private val objectMapper = jacksonMapperBuilder().configureForJackson2().build()
     private val baseUrl = baseUrl.trim().trimEnd('/')
     private val timeout = Duration.ofSeconds(timeoutSeconds)
     // HTTP/1.1 only: the default client asks for an h2c upgrade, and the uvicorn server of Airflow

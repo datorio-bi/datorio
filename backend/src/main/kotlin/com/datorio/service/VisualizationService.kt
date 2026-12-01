@@ -3,8 +3,9 @@ package com.datorio.service
 import com.datorio.model.*
 import com.datorio.model.dto.*
 import com.datorio.repository.*
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import com.datorio.json.children
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -180,7 +181,10 @@ class VisualizationService(
         val grouped: List<List<Long>> = try {
             val parsed = objectMapper.readTree(childWidgetIds)
             if (parsed.isArray && parsed.firstOrNull()?.isArray == true) {
-                parsed.map { tab -> tab.mapNotNull { it.longValue().takeIf { v -> v != 0L } } }
+                parsed.children().map { tab ->
+                    // A number cut to a long, anything else 0 and dropped, as JsonNode.longValue() of Jackson 2 gave
+                    tab.children().mapNotNull { n -> (if (n.isNumber) n.numberValue().toLong() else 0L).takeIf { it != 0L } }
+                }
             } else {
                 // Legacy: flat JSON array or comma-separated — wrap each element as its own group
                 childWidgetIds.split(",").mapNotNull { it.trim().toLongOrNull() }.map { listOf(it) }

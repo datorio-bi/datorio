@@ -53,7 +53,7 @@ class VisualizationController(
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/tooltips/widget/{widgetId}")
-    fun getTooltip(@PathVariable widgetId: Long): ResponseEntity<TooltipConfigResponse?> =
+    fun getTooltip(@PathVariable widgetId: Long): ResponseEntity<TooltipConfigResponse> =
         ResponseEntity.ok(vizService.getTooltipConfig(widgetId))
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")

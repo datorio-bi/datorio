@@ -4,7 +4,7 @@ import com.datorio.model.*
 import com.datorio.model.dto.*
 import com.datorio.repository.*
 import com.datorio.service.*
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test

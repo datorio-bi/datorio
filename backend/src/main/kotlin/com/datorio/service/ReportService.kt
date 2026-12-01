@@ -3,9 +3,10 @@ package com.datorio.service
 import com.datorio.model.*
 import com.datorio.model.dto.*
 import com.datorio.repository.*
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.ObjectNode
+import com.datorio.json.toIntOrZero
+import com.datorio.json.toLongOrZero
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
@@ -256,10 +257,10 @@ class ReportService(
                 if (!toggleIds.isArray || toggleIds.size() == 0) continue
                 val remapped = objectMapper.createArrayNode()
                 for (idNode in toggleIds) {
-                    val newId = widgetIdMap[idNode.asLong()]
+                    val newId = widgetIdMap[idNode.toLongOrZero()]
                     if (newId != null) remapped.add(newId)
                 }
-                root.set<ArrayNode>("toggleWidgetIds", remapped)
+                root.set("toggleWidgetIds", remapped)
                 nw.chartConfig = objectMapper.writeValueAsString(root)
                 widgetRepo.save(nw)
             } catch (e: Exception) {
@@ -521,10 +522,10 @@ class ReportService(
     // not sit exactly on top of the source. Falls back to the original position
     // if it cannot be parsed.
     private fun offsetPosition(position: String): String = try {
-        val node = objectMapper.readTree(position) as? com.fasterxml.jackson.databind.node.ObjectNode
+        val node = objectMapper.readTree(position) as? tools.jackson.databind.node.ObjectNode
         if (node != null) {
-            val y = node.get("y")?.asInt() ?: 0
-            val h = node.get("h")?.asInt() ?: 0
+            val y = node.get("y")?.toIntOrZero() ?: 0
+            val h = node.get("h")?.toIntOrZero() ?: 0
             node.put("y", y + h)
             objectMapper.writeValueAsString(node)
         } else position

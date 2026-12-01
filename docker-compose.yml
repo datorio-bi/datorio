@@ -84,7 +84,7 @@ services:
 
   # ── ClickHouse (Sample Analytical DB) ──
   clickhouse:
-    image: clickhouse/clickhouse-server:24.3
+    image: clickhouse/clickhouse-server:26.8
     container_name: datorio-clickhouse
     ports:
       - "${CH_HTTP_PORT:-8123}:8123"

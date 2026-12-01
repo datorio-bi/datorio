@@ -4,8 +4,8 @@ import com.datorio.model.*
 import com.datorio.repository.ReportWidgetRepository
 import com.datorio.repository.UserRepository
 import com.datorio.service.*
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import com.sun.net.httpserver.HttpServer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*

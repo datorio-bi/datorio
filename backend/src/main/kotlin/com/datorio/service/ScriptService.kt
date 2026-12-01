@@ -5,8 +5,8 @@ import com.datorio.model.dto.*
 import com.datorio.repository.ScriptExecutionRepository
 import com.datorio.repository.ScriptRepository
 import com.datorio.scripting.ScriptEngine
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.readValue
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
