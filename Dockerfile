@@ -19,6 +19,8 @@ RUN gradle :backend:bootJar --no-daemon -x test
 FROM node:24-alpine AS frontend-build
 WORKDIR /app
 COPY frontend/package*.json ./
+# SheetJS is not published to the npm registry, package.json takes it from this folder
+COPY frontend/vendor ./vendor
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
