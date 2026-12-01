@@ -7,14 +7,16 @@ stages:
   - deploy
 
 build:
-  image: docker:24
+  image: docker:29
   stage: build
   timeout: 60m
   tags:
     - deployment4docker
   services:
-    - name: docker:24-dind
+    - name: docker:29-dind
       alias: dockerhost
+      # TLS is off on purpose (DOCKER_TLS_CERTDIR is empty); with --tls=false the daemon skips its 15 s warning delay
+      command: ["--tls=false"]
   variables:
     DOCKER_HOST: tcp://dockerhost:2375/
     DOCKER_DRIVER: overlay2
@@ -30,10 +32,8 @@ build:
       - main
 
 deploy:
-  image: docker:24
-  services:
-    - name: docker:24-dind
-      alias: dockerhost
+  # DOCKER_HOST is the server over ssh, so the job needs no docker:dind service
+  image: docker:29
   stage: deploy
   tags:
     - deployment4docker
