@@ -1,7 +1,9 @@
 plugins {
     kotlin("jvm")
     kotlin("plugin.spring")
-    kotlin("plugin.jpa")
+    // Not plugin.jpa: since Kotlin 2.4 it also opens the entity classes, Hibernate then makes the LAZY
+    // associations really lazy, and with open-in-view off they fail outside a transaction
+    kotlin("plugin.noarg")
     id("org.springframework.boot")
     id("io.spring.dependency-management")
 }
@@ -16,6 +18,13 @@ kotlin {
     compilerOptions {
         freeCompilerArgs.addAll("-Xjsr305=strict")
     }
+}
+
+// The no-arg constructors plugin.jpa gave, the entity classes stay final as before
+noArg {
+    annotation("jakarta.persistence.Entity")
+    annotation("jakarta.persistence.Embeddable")
+    annotation("jakarta.persistence.MappedSuperclass")
 }
 
 dependencies {
