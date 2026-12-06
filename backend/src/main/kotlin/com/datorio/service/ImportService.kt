@@ -805,8 +805,10 @@ class ImportService(
 
         val insertSql = buildInsertSql(schemaTable, colList, placeholders, source, ds.type.name)
 
+        // ClickHouse has no transactions, and its driver v2 refuses setAutoCommit(false), commit and rollback
+        val transactional = ds.type.name != "CLICKHOUSE"
         pool.connection.use { conn ->
-            conn.autoCommit = false
+            if (transactional) conn.autoCommit = false
             try {
                 if (source.loadMode == "replace") {
                     val truncateSql = if (ds.type.name == "CLICKHOUSE")
@@ -858,11 +860,11 @@ class ImportService(
                         if (pending == BATCH_SIZE) flush()
                     }
                     flush()
-                    conn.commit()
+                    if (transactional) conn.commit()
                     return Pair(imported, failed)
                 }
             } catch (e: Exception) {
-                conn.rollback()
+                if (transactional) conn.rollback()
                 throw e
             }
         }
