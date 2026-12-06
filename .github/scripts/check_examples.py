@@ -7,7 +7,8 @@
    widget a drill-replace shows returns rows for the first value of the chart it replaces.
 
 With the argument "datorio" it checks the application after examples/load_examples.py instead: the
-report list loads, the three example reports render without widget errors, and the button of the
+report list loads, the three example reports render without widget errors, what the ClickHouse JDBC
+driver gives Datorio is what it gave before (see check_clickhouse_driver), and the button of the
 Airflow job example starts the DAG through Datorio and the run succeeds.
 """
 import base64
@@ -164,6 +165,8 @@ def check_datorio():
                 assert w.get('data') and w['data']['rowCount'] > 0, f'{name} / {title} has no rows'
         print(f'{name}: {len(result["widgets"])} widgets rendered')
 
+    check_clickhouse_driver(auth)
+
     # The button of the Airflow job example, the way the report page presses it
     report_id = reports['Airflow job example']
     widgets = json.loads(http('GET', f'{DATORIO}/reports/{report_id}/widgets', headers=auth))
@@ -178,6 +181,44 @@ def check_datorio():
                   300)
     print('button run', run['runId'], status['state'], status['doneTasks'], '/', status['totalTasks'])
     assert status['state'] == 'success', status
+
+
+# Values of the ClickHouse driver v2 that Datorio formats itself (a tuple as [1, a], a date and time inside it
+# without the zone) and values it passes on (an array as ['x', 'y']); no colon, it would start a parameter
+DRIVER_SQL = """SELECT tuple(1, 'a') AS t, [tuple(2, 'b')] AS ta,
+    tuple(3, toDateTime('2026-12-02', 'UTC') + 3661, [4, 5]) AS tn, map('k', tuple(6, 'c')) AS mt,
+    ['x', 'y'] AS arr, [1, 2] AS nums, toDate('2026-12-02') AS d, toDecimal64(1.5, 2) AS dm, CAST(NULL AS Nullable(String)) AS n"""
+DRIVER_ROW = {'t': '[1, a]', 'ta': '[[2, b]]', 'tn': '[3, 2026-12-02T01:01:01, [4, 5]]', 'mt': '{k=[6, c]}',
+              'arr': "['x', 'y']", 'nums': '[1, 2]', 'd': '2026-12-02', 'dm': '1.50', 'n': None}
+
+
+def check_clickhouse_driver(auth):
+    """A host saved with a tab around it connects, a materialized view is listed with the tables as a VIEW,
+    and the values of DRIVER_SQL come out as DRIVER_ROW."""
+    clickhouse = {'Authorization': CLICKHOUSE_AUTH}
+    http('POST', CLICKHOUSE, b'CREATE MATERIALIZED VIEW IF NOT EXISTS sample.ci_driver_check_mv ENGINE = Memory '
+                             b'AS SELECT order_id FROM sample.sales', clickhouse)
+    datasource = json.loads(http('POST', DATORIO + '/datasources', {
+        'name': 'CI driver check', 'type': 'CLICKHOUSE', 'host': '\tclickhouse ', 'port': 8123,
+        'databaseName': 'sample', 'username': 'default', 'password': 'clickhouse'}, auth))
+    try:
+        assert datasource['host'] == 'clickhouse', repr(datasource['host'])
+        test = json.loads(http('POST', f'{DATORIO}/datasources/{datasource["id"]}/test', headers=auth))
+        assert test['success'], test
+        tables = {t['name']: t['type'] for t in
+                  json.loads(http('GET', f'{DATORIO}/datasources/{datasource["id"]}/schema', headers=auth))}
+        print('tables of sample', tables)
+        assert tables.get('ci_driver_check_mv') == 'VIEW' and tables.get('sales') == 'TABLE', tables
+        result = json.loads(http('POST', DATORIO + '/query/execute',
+                                 {'datasourceId': datasource['id'], 'sql': DRIVER_SQL}, auth))
+        row = result['rows'][0]
+        print('driver values', row)
+        # A null may be left out of the row, so a missing key counts as null
+        assert len(result['rows']) == 1 and set(row) <= set(DRIVER_ROW), result['rows']
+        assert {k: row.get(k) for k in DRIVER_ROW} == DRIVER_ROW, row
+    finally:
+        http('DELETE', f'{DATORIO}/datasources/{datasource["id"]}', headers=auth)
+        http('POST', CLICKHOUSE, b'DROP VIEW IF EXISTS sample.ci_driver_check_mv', clickhouse)
 
 
 if sys.argv[1:] == ['datorio']:

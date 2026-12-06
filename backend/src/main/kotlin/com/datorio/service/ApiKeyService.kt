@@ -12,7 +12,6 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.OffsetDateTime
 import java.util.Base64
-import java.util.Optional
 
 @Service
 class ApiKeyService(
@@ -71,18 +70,19 @@ class ApiKeyService(
 
     // ── Used by the auth filter ───────────────────────────────────────────────
 
+    // The user name of a valid key; read here, in the transaction, since the user of the key may be a lazy proxy
     @Transactional
-    fun authenticateByRawKey(rawKey: String): Optional<ApiKey> {
+    fun authenticateByRawKey(rawKey: String): String? {
         val hash = sha256hex(rawKey)
         val keyOpt = apiKeyRepo.findByKeyHash(hash)
-        if (keyOpt.isEmpty) return Optional.empty()
+        if (keyOpt.isEmpty) return null
         val key = keyOpt.get()
         if (key.expiresAt != null && key.expiresAt!!.isBefore(OffsetDateTime.now())) {
-            return Optional.empty()
+            return null
         }
         key.lastUsedAt = OffsetDateTime.now()
         apiKeyRepo.save(key)
-        return Optional.of(key)
+        return key.user.username
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

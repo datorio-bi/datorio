@@ -37,9 +37,9 @@ class JwtAuthenticationFilter(
                 SecurityContextHolder.getContext().authentication = authentication
             } else if (token.startsWith("dat_")) {
                 // API key authentication
-                val apiKey = apiKeyService.authenticateByRawKey(token)
-                if (apiKey.isPresent) {
-                    val userDetails = userDetailsService.loadUserByUsername(apiKey.get().user.username)
+                val username = apiKeyService.authenticateByRawKey(token)
+                if (username != null) {
+                    val userDetails = userDetailsService.loadUserByUsername(username)
                     val authentication = UsernamePasswordAuthenticationToken(
                         userDetails, null, userDetails.authorities
                     )

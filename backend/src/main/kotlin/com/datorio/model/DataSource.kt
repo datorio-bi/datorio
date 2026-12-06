@@ -60,12 +60,18 @@ data class DataSource(
 ) {
     /**
      * Build JDBC URL based on the datasource type.
+     * Host and database trimmed: a value saved with a tab or a space around it is an invalid URL for
+     * the ClickHouse driver v2 (driver 0.6 ignored it).
      */
-    fun buildJdbcUrl(): String = when (type) {
-        DataSourceType.POSTGRESQL ->
-            "jdbc:postgresql://$host:$port/$databaseName"
-        DataSourceType.CLICKHOUSE ->
-            "jdbc:clickhouse://$host:$port/${databaseName.ifBlank { "default" }}?compress=0"
+    fun buildJdbcUrl(): String {
+        val host = host.trim()
+        val database = databaseName.trim()
+        return when (type) {
+            DataSourceType.POSTGRESQL ->
+                "jdbc:postgresql://$host:$port/$database"
+            DataSourceType.CLICKHOUSE ->
+                "jdbc:clickhouse://$host:$port/${database.ifBlank { "default" }}?compress=0"
+        }
     }
 }
 

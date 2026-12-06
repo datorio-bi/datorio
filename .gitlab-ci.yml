@@ -7,16 +7,19 @@ stages:
   - deploy
 
 build:
-  image: docker:29
+  # docker:29 dind pulled Docker Hub layers at a few KB/s on the build host (the host itself got 12 MB/s);
+  # 24 builds as before until that is understood
+  image: docker:24
   stage: build
   timeout: 60m
   tags:
     - deployment4docker
   services:
-    - name: docker:29-dind
+    - name: docker:24-dind
       alias: dockerhost
-      # TLS is off on purpose (DOCKER_TLS_CERTDIR is empty); with --tls=false the daemon skips its 15 s warning delay
-      command: ["--tls=false"]
+      # TLS is off on purpose (DOCKER_TLS_CERTDIR is empty); with --tls=false the daemon skips its 15 s warning delay.
+      # Docker Hub images come through the Google mirror; the daemon falls back to Docker Hub when it does not answer
+      command: ["--tls=false", "--registry-mirror=https://mirror.gcr.io"]
   variables:
     DOCKER_HOST: tcp://dockerhost:2375/
     DOCKER_DRIVER: overlay2
@@ -33,7 +36,7 @@ build:
 
 deploy:
   # DOCKER_HOST is the server over ssh, so the job needs no docker:dind service
-  image: docker:29
+  image: docker:24
   stage: deploy
   tags:
     - deployment4docker

@@ -1,7 +1,9 @@
 plugins {
     kotlin("jvm")
     kotlin("plugin.spring")
-    kotlin("plugin.jpa")
+    // Not plugin.jpa: since Kotlin 2.4 it also opens the entity classes, Hibernate then makes the LAZY
+    // associations really lazy, and with open-in-view off they fail outside a transaction
+    kotlin("plugin.noarg")
     id("org.springframework.boot")
     id("io.spring.dependency-management")
 }
@@ -16,6 +18,13 @@ kotlin {
     compilerOptions {
         freeCompilerArgs.addAll("-Xjsr305=strict")
     }
+}
+
+// The no-arg constructors plugin.jpa gave, the entity classes stay final as before
+noArg {
+    annotation("jakarta.persistence.Entity")
+    annotation("jakarta.persistence.Embeddable")
+    annotation("jakarta.persistence.MappedSuperclass")
 }
 
 dependencies {
@@ -35,13 +44,13 @@ dependencies {
     // ── Database Drivers ──
     // PostgreSQL — as metadata store AND as user data source
     runtimeOnly("org.postgresql:postgresql")
-    // ClickHouse JDBC driver
-    implementation("com.clickhouse:clickhouse-jdbc:0.6.3") {
-        // Use the HTTP client implementation
-        exclude(group = "org.apache.httpcomponents.client5")
+    // ClickHouse JDBC driver v2 (com.clickhouse.jdbc.Driver of jdbc-v2). Not the "all" jar: Gradle takes the
+    // modules from the POM anyway, so every class would be there twice, and the bundled copies are hidden
+    // from a vulnerability check; this way HttpClient 5 and commons get the versions of Spring Boot
+    runtimeOnly("com.clickhouse:clickhouse-jdbc:0.11.2") {
+        // Benchmark modules the POM declares by mistake
+        exclude(group = "org.openjdk.jmh")
     }
-    // The version comes from Spring Boot
-    implementation("org.apache.httpcomponents.client5:httpclient5")
 
     // ── Connection Pooling ──
     implementation("com.zaxxer:HikariCP")

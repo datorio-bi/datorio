@@ -90,13 +90,12 @@ class ConnectionManager(
                     )
                 }
 
-                val columnNames = columns.map { it.name }
                 val rows = mutableListOf<Map<String, Any?>>()
                 var count = 0
                 while (rs.next() && count < limit) {
                     val row = mutableMapOf<String, Any?>()
-                    columnNames.forEachIndexed { index, colName ->
-                        row[colName] = extractValue(rs, index + 1)
+                    columns.forEachIndexed { index, col ->
+                        row[col.name] = extractValue(rs, index + 1, col.type)
                     }
                     rows.add(row)
                     count++
@@ -125,17 +124,23 @@ class ConnectionManager(
             val dbMeta = conn.metaData
             val tables = mutableListOf<TableInfo>()
 
-            val tableRs = when (ds.type) {
-                DataSourceType.POSTGRESQL ->
-                    dbMeta.getTables(null, "public", "%", arrayOf("TABLE", "VIEW"))
-                DataSourceType.CLICKHOUSE ->
-                    dbMeta.getTables(ds.databaseName, null, "%", arrayOf("TABLE", "VIEW"))
+            // The ClickHouse driver v2 reports a database as a schema and ignores the catalog
+            val schema = when (ds.type) {
+                DataSourceType.POSTGRESQL -> "public"
+                DataSourceType.CLICKHOUSE -> ds.databaseName.trim().ifBlank { "default" }
             }
+            // Driver v2 gives a ClickHouse materialized view its own type; driver 0.6 listed it as a VIEW
+            val types = when (ds.type) {
+                DataSourceType.POSTGRESQL -> arrayOf("TABLE", "VIEW")
+                DataSourceType.CLICKHOUSE -> arrayOf("TABLE", "VIEW", "MATERIALIZED VIEW")
+            }
+            val tableRs = dbMeta.getTables(null, schema, "%", types)
 
             while (tableRs.next()) {
                 val tableName = tableRs.getString("TABLE_NAME")
-                val tableType = tableRs.getString("TABLE_TYPE")
-                val colRs = dbMeta.getColumns(null, null, tableName, "%")
+                val tableType = tableRs.getString("TABLE_TYPE").let { if (it == "MATERIALIZED VIEW") "VIEW" else it }
+                // With the schema: a table of the same name in another schema or database adds no columns
+                val colRs = dbMeta.getColumns(null, schema, tableName, "%")
                 val cols = mutableListOf<ColumnInfo>()
                 while (colRs.next()) {
                     cols.add(
@@ -177,7 +182,7 @@ class ConnectionManager(
                     driverClassName = "org.postgresql.Driver"
                 }
                 DataSourceType.CLICKHOUSE -> {
-                    driverClassName = "com.clickhouse.jdbc.ClickHouseDriver"
+                    driverClassName = "com.clickhouse.jdbc.Driver"
                 }
             }
         }
@@ -185,11 +190,47 @@ class ConnectionManager(
         return HikariDataSource(config)
     }
 
-    private fun extractValue(rs: ResultSet, index: Int): Any? {
+    private fun extractValue(rs: ResultSet, index: Int, typeName: String): Any? {
         return try {
-            rs.getString(index)
+            // The ClickHouse driver v2 prints a tuple, alone or inside an array or a map, as a Java array
+            // reference; it is formatted here the way driver 0.6 printed it: [1, a]
+            if (typeName.contains("Tuple(")) formatNested(rs.getObject(index)) else rs.getString(index)
         } catch (e: Exception) {
             try { rs.getObject(index)?.toString() } catch (_: Exception) { null }
+        }
+    }
+
+    companion object {
+        /**
+         * A tuple or an array as [a, b] (nulls as null, nested values the same way), a map as {k=v},
+         * a date and time without the zone as driver 0.6 gave it: 2026-12-02T10:15:30.
+         */
+        fun formatNested(value: Any?): String? = value?.let { StringBuilder().also { sb -> appendNested(sb, it) }.toString() }
+
+        private fun appendNested(sb: StringBuilder, value: Any?) {
+            when {
+                value == null -> sb.append("null")
+                value is java.sql.Array -> appendNested(sb, value.array)
+                value is Map<*, *> -> appendAll(sb, value.entries, "{", "}")
+                value is Map.Entry<*, *> -> { appendNested(sb, value.key); sb.append('='); appendNested(sb, value.value) }
+                value is Collection<*> -> appendAll(sb, value, "[", "]")
+                value.javaClass.isArray ->
+                    appendAll(sb, (0 until java.lang.reflect.Array.getLength(value)).map { java.lang.reflect.Array.get(value, it) }, "[", "]")
+                value is java.time.ZonedDateTime -> sb.append(value.toLocalDateTime())
+                value is java.time.OffsetDateTime -> sb.append(value.toLocalDateTime())
+                value is java.net.InetAddress -> sb.append(value.hostAddress)
+                // An array inside a tuple comes as the driver's own ArrayValue class, which has asList()
+                else -> {
+                    val asList = value.javaClass.methods.firstOrNull { it.name == "asList" && it.parameterCount == 0 }
+                    if (asList != null) appendNested(sb, asList.invoke(value)) else sb.append(value.toString())
+                }
+            }
+        }
+
+        private fun appendAll(sb: StringBuilder, items: Collection<*>, open: String, close: String) {
+            sb.append(open)
+            items.forEachIndexed { i, item -> if (i > 0) sb.append(", "); appendNested(sb, item) }
+            sb.append(close)
         }
     }
 }

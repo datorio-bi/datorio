@@ -37,9 +37,10 @@ class DataSourceService(
             name = request.name,
             description = request.description,
             type = request.type,
-            host = request.host,
+            // Trimmed: a pasted host or database name may carry a tab or a space
+            host = request.host.trim(),
             port = request.port,
-            databaseName = request.databaseName,
+            databaseName = request.databaseName.trim(),
             username = request.username,
             passwordEnc = secretCipher.encrypt(request.password),
             extraParams = request.extraParams,
@@ -53,9 +54,9 @@ class DataSourceService(
         val ds = getEntity(id)
         ds.name = request.name
         ds.description = request.description
-        ds.host = request.host
+        ds.host = request.host.trim()
         ds.port = request.port
-        ds.databaseName = request.databaseName
+        ds.databaseName = request.databaseName.trim()
         ds.username = request.username
         if (request.password != null) {
             ds.passwordEnc = secretCipher.encrypt(request.password)
