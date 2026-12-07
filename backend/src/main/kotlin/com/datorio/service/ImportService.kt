@@ -568,7 +568,7 @@ class ImportService(
             .setIgnoreSurroundingSpaces(true)
             .setIgnoreEmptyLines(true)
             .setNullString("")
-            .build()
+            .get()
 
         val result = mutableListOf<Map<String, String?>>()
         csvFormat.parse(csvContent.reader()).use { parser ->

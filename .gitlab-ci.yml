@@ -24,6 +24,8 @@ build:
     DOCKER_TLS_CERTDIR: ""
     ALPINE_MIRROR: https://mirror.yandex.ru/mirrors/alpine
   script:
+    # The runner's DOCKER_AUTH_CONFIG holds a file path; the docker 29 client wants JSON there and warns on every command
+    - unset DOCKER_AUTH_CONFIG
     - echo $CI_BUILD_TOKEN | docker login -u $HARBOR_USER_CI --password-stdin $CI_REGISTRY_IMAGE
     - docker pull $TAG_LATEST || true
     - docker build --build-arg ALPINE_MIRROR=$ALPINE_MIRROR --cache-from $TAG_LATEST -t $TAG_LATEST .
@@ -43,6 +45,8 @@ deploy:
     DOCKER_CLIENT_TIMEOUT: 900
     COMPOSE_HTTP_TIMEOUT: 900
   before_script:
+    # As in build: the docker 29 client reads DOCKER_AUTH_CONFIG as JSON
+    - unset DOCKER_AUTH_CONFIG
     - sed -i 's|https://dl-cdn.alpinelinux.org/alpine|https://mirror.yandex.ru/mirrors/alpine|g' /etc/apk/repositories
     - 'command -v ssh-agent >/dev/null || ( apk update && apk add openssh-client)'
     - eval $(ssh-agent -s)

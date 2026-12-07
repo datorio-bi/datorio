@@ -341,7 +341,9 @@ export function buildAutoYAxisMin() {
     const step = Math.pow(10, Math.floor(Math.log10(value.max)) - 1)
     const range = value.max - value.min
     const padded = value.min - (range > 0 ? range * 0.1 : step)
-    const m = Math.floor(padded / step) * step
+    // Rounded to the step's decimals: 7 * 0.1 is 0.7000000000000001, and ECharts 6 then puts
+    // the first tick (0.7) below the axis minimum, which its development build rejects
+    const m = Number((Math.floor(padded / step) * step).toFixed(Math.max(0, -Math.floor(Math.log10(step)))))
     return m < 0 ? 0 : m
   }
 }
