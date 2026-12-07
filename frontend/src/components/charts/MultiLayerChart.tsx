@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactECharts from 'echarts-for-react'
+import { CHART_THEME_DARK, CHART_THEME_LIGHT } from '@/components/charts/echartsV5Theme'
 import type { WidgetData, ChartLayerItem } from '@/types'
 import { useThemeStore } from '@/store/themeStore'
 import LayerTogglePanel from '@/components/interactive/LayerTogglePanel'
@@ -46,11 +47,10 @@ function buildLegendOption(seriesCount: number, legendPosition: string, selector
     itemGap: 6,
     pageIconSize: 10,
     pageTextStyle: { fontSize: 10 },
+    // No text width: ECharts 6 gives every item the whole width (ECharts 5 only the text), the formatter wraps
     textStyle: {
       fontSize: 10,
       lineHeight: 12,
-      width: 138,
-      overflow: 'break' as const,
     },
     formatter: (name: string) => wrapLegendText(name, 22, 3),
   }
@@ -63,7 +63,8 @@ function buildLegendOption(seriesCount: number, legendPosition: string, selector
 function wrapLegendText(value: string, lineLen: number, maxLines: number): string {
   const text = String(value ?? '').trim()
   if (!text) return ''
-  const words = text.split(/\s+/)
+  // A word longer than a line is cut into line-long parts
+  const words = text.split(/\s+/).flatMap(word => word.match(new RegExp(`.{1,${lineLen}}`, 'gu')) ?? [word])
   const lines: string[] = []
   let current = ''
   for (const word of words) {
@@ -1094,7 +1095,7 @@ export default function MultiLayerChart({
           ref={chartRef}
           option={option}
           notMerge={true}
-          theme={isDark ? 'dark' : undefined}
+          theme={isDark ? CHART_THEME_DARK : CHART_THEME_LIGHT}
           style={{ height: '100%', width: '100%' }}
           opts={{ renderer: 'canvas' }}
           onEvents={onEvents}
