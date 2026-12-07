@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactECharts from 'echarts-for-react'
-import { CHART_THEME_DARK, CHART_THEME_LIGHT } from '@/components/charts/echartsV5Theme'
 import type { WidgetData, ChartLayerItem } from '@/types'
 import { useThemeStore } from '@/store/themeStore'
 import LayerTogglePanel from '@/components/interactive/LayerTogglePanel'
@@ -59,6 +58,9 @@ function buildLegendOption(seriesCount: number, legendPosition: string, selector
   if (legendPosition === 'right') return { ...compact, right: 0, top: 'middle' as const, orient: 'vertical' as const, height: '78%' }
   return { ...compact, bottom: 0, left: 'center' as const }
 }
+
+// Series colours of the app, those of ECharts 5; the ECharts 6 theme brings another palette
+const SERIES_PALETTE = ['#5470c6', '#91cc75', '#fac858', '#ee6666', '#73c0de', '#3ba272', '#fc8452', '#9a60b4', '#ea7ccc']
 
 function wrapLegendText(value: string, lineLen: number, maxLines: number): string {
   const text = String(value ?? '').trim()
@@ -325,6 +327,7 @@ export default function MultiLayerChart({
         const legend = buildLegendOption(custom.series.length, legendPosition, { all: t('charts.legend_all', 'All'), inv: t('charts.legend_inv', 'Inv') })
 
         let result: any = {
+          color: SERIES_PALETTE,
           ...tooltipOpts,
           legend,
           ...custom,
@@ -403,7 +406,7 @@ export default function MultiLayerChart({
     const regressionLabel = t('charts.regression_short', 'Linear')
     const palette = Array.isArray((config.option as Record<string, unknown> | undefined)?.color)
       ? ((config.option as Record<string, unknown>).color as string[])
-      : ['#5470c6', '#91cc75', '#fac858', '#ee6666', '#73c0de', '#3ba272', '#fc8452', '#9a60b4', '#ea7ccc']
+      : SERIES_PALETTE
 
     const labelBg = isDark ? 'rgba(30,30,46,0.85)' : 'rgba(255,255,255,0.85)'
 
@@ -842,6 +845,7 @@ export default function MultiLayerChart({
     }
 
     let result = {
+      color: palette,
       ...tooltipOpts,
       ...(!isPie ? {
         tooltip: {
@@ -1095,7 +1099,7 @@ export default function MultiLayerChart({
           ref={chartRef}
           option={option}
           notMerge={true}
-          theme={isDark ? CHART_THEME_DARK : CHART_THEME_LIGHT}
+          theme={isDark ? 'dark' : undefined}
           style={{ height: '100%', width: '100%' }}
           opts={{ renderer: 'canvas' }}
           onEvents={onEvents}
