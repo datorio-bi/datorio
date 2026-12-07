@@ -47,7 +47,7 @@ dependencies {
     // ClickHouse JDBC driver v2 (com.clickhouse.jdbc.Driver of jdbc-v2). Not the "all" jar: Gradle takes the
     // modules from the POM anyway, so every class would be there twice, and the bundled copies are hidden
     // from a vulnerability check; this way HttpClient 5 and commons get the versions of Spring Boot
-    runtimeOnly("com.clickhouse:clickhouse-jdbc:0.11.2") {
+    runtimeOnly("com.clickhouse:clickhouse-jdbc:0.11.3") {
         // Benchmark modules the POM declares by mistake
         exclude(group = "org.openjdk.jmh")
     }

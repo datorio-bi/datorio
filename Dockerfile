@@ -18,7 +18,7 @@ COPY backend/src ./backend/src
 RUN gradle :backend:bootJar --no-daemon -x test
 
 # ── Stage 2: Build Frontend ──
-FROM node:24-alpine AS frontend-build
+FROM node:26-alpine AS frontend-build
 WORKDIR /app
 COPY frontend/package*.json ./
 # SheetJS is not published to the npm registry, package.json takes it from this folder
