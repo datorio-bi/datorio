@@ -9,12 +9,12 @@ plugins {
 }
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
 }
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(25)
     compilerOptions {
         freeCompilerArgs.addAll("-Xjsr305=strict")
     }
@@ -95,6 +95,8 @@ tasks.withType<Test> {
 
 // Copy frontend build output into Spring Boot's static resources
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
+    // GraalJS loads a native library; without this Java 24+ warns at startup and later releases block it
+    manifest { attributes("Enable-Native-Access" to "ALL-UNNAMED") }
     // After Phase 6, uncomment to embed frontend:
     // from("../frontend/dist") { into("static") }
 }

@@ -4,7 +4,7 @@
 
 # ── Stage 1: Build Backend ──
 # The Gradle of the image is the version of gradle/wrapper/gradle-wrapper.properties
-FROM gradle:9.9.3-jdk21 AS backend-build
+FROM gradle:9.9.3-jdk25 AS backend-build
 # A mirror of Maven Central for a build host that cannot reach Central; empty takes Central (settings.gradle.kts)
 ARG MAVEN_MIRROR=
 WORKDIR /app
@@ -31,7 +31,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ── Stage 3: Runtime ──
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 LABEL org.opencontainers.image.source="https://github.com/datorio-bi/datorio"
 LABEL org.opencontainers.image.description="Datorio: self-hosted BI for PostgreSQL and ClickHouse"
 
