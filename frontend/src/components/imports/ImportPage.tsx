@@ -68,7 +68,7 @@ function statusBadge(status: ImportLog['status'], t: (k: string) => string) {
     error: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300',
   }
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${map[status]}`}>
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium ${map[status]}`}>
       {t(`import.status.${status}`)}
     </span>
   )
@@ -296,7 +296,7 @@ function SourceFormModal({ datasources, initial, editingId, onClose, onSaved }: 
                 type="checkbox"
                 checked={form.strictColumns}
                 onChange={e => setField('strictColumns', e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                className="h-4 w-4 rounded-sm border-slate-300 text-blue-600"
               />
               <label htmlFor="strict-columns" className="text-sm text-slate-700 dark:text-slate-300">
                 {t('import.strict_columns')}
@@ -358,11 +358,11 @@ function SourceFormModal({ datasources, initial, editingId, onClose, onSaved }: 
               </div>
             </div>
             {previewColumns.length > 0 && (
-              <div className="mb-2 p-2 rounded bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="mb-2 p-2 rounded-sm bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
                 <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">{t('import.available_columns')}:</p>
                 <div className="flex flex-wrap gap-1">
                   {previewColumns.map(col => (
-                    <span key={col} className="inline-block px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-xs font-mono text-slate-700 dark:text-slate-300">
+                    <span key={col} className="inline-block px-1.5 py-0.5 rounded-sm bg-slate-200 dark:bg-slate-700 text-xs font-mono text-slate-700 dark:text-slate-300">
                       {col}
                     </span>
                   ))}
@@ -485,7 +485,7 @@ function UploadCard({ source }: UploadCardProps) {
     <div className="card p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-lg bg-brand-50 dark:bg-brand-900/30 flex items-center justify-center flex-shrink-0">
+          <div className="w-10 h-10 rounded-lg bg-brand-50 dark:bg-brand-900/30 flex items-center justify-center shrink-0">
             <FileSpreadsheet className="w-5 h-5 text-brand-600 dark:text-brand-400" />
           </div>
           <div className="min-w-0">
@@ -496,7 +496,7 @@ function UploadCard({ source }: UploadCardProps) {
           </div>
         </div>
         {source.sourceFormat !== 'api' && (
-          <button onClick={() => fileRef.current?.click()} className="btn-primary flex-shrink-0 flex items-center gap-2">
+          <button onClick={() => fileRef.current?.click()} className="btn-primary shrink-0 flex items-center gap-2">
             <Upload className="w-4 h-4" /> {t('import.upload_file')}
           </button>
         )}
@@ -584,7 +584,7 @@ function UploadCard({ source }: UploadCardProps) {
               {showErrors && (
                 <div className="mt-2 space-y-1">
                   {errors.map((err, i) => (
-                    <div key={i} className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded px-2 py-1">
+                    <div key={i} className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-sm px-2 py-1">
                       Row {err.rowNumber}{err.columnName ? ` / ${err.columnName}` : ''}: {err.errorMessage}
                     </div>
                   ))}
@@ -676,14 +676,14 @@ function HistoryTab({ canManage }: { canManage: boolean }) {
   const colSpan = canManage ? 8 : 7
 
   const SortIcon = ({ col }: { col: ImportLogSortKey }) => {
-    if (sortKey !== col) return <ChevronsUpDown className="w-3 h-3 ml-1 opacity-40 inline-block flex-shrink-0" />
+    if (sortKey !== col) return <ChevronsUpDown className="w-3 h-3 ml-1 opacity-40 inline-block shrink-0" />
     return sortDir === 'asc'
-      ? <ChevronUp className="w-3 h-3 ml-1 inline-block flex-shrink-0" />
-      : <ChevronDown className="w-3 h-3 ml-1 inline-block flex-shrink-0" />
+      ? <ChevronUp className="w-3 h-3 ml-1 inline-block shrink-0" />
+      : <ChevronDown className="w-3 h-3 ml-1 inline-block shrink-0" />
   }
 
   const thSortCls = 'pb-1 pr-4 font-medium overflow-hidden cursor-pointer select-none hover:text-slate-700 dark:hover:text-slate-200'
-  const filterInputCls = 'w-full text-xs border border-surface-200 dark:border-dark-surface-100 rounded px-1.5 py-0.5 bg-white dark:bg-dark-surface-200 text-slate-700 dark:text-slate-300 focus:outline-none focus:border-brand-400 mt-1 font-normal cursor-text'
+  const filterInputCls = 'w-full text-xs border border-surface-200 dark:border-dark-surface-100 rounded-sm px-1.5 py-0.5 bg-white dark:bg-dark-surface-200 text-slate-700 dark:text-slate-300 focus:outline-hidden focus:border-brand-400 mt-1 font-normal cursor-text'
 
   return (
     <div>
@@ -788,7 +788,7 @@ function HistoryTab({ canManage }: { canManage: boolean }) {
             <select
               value={pageSize}
               onChange={e => { setPageSize(Number(e.target.value)); setPage(0) }}
-              className="border border-surface-200 dark:border-dark-surface-100 rounded px-1.5 py-0.5 bg-white dark:bg-dark-surface-200 text-slate-700 dark:text-slate-300"
+              className="border border-surface-200 dark:border-dark-surface-100 rounded-sm px-1.5 py-0.5 bg-white dark:bg-dark-surface-200 text-slate-700 dark:text-slate-300"
             >
               {PAGE_SIZE_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
             </select>
@@ -869,12 +869,12 @@ function ApiKeysTab() {
         <div className="card p-4 border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-900/20">
           <p className="text-sm font-medium text-emerald-800 dark:text-emerald-300 mb-2">{t('import.apikeys.created_notice')}</p>
           <div className="flex items-center gap-2">
-            <code className="flex-1 font-mono text-xs bg-white dark:bg-dark-surface-100 border border-surface-200 dark:border-dark-surface-100 rounded px-3 py-2 select-all break-all">
+            <code className="flex-1 font-mono text-xs bg-white dark:bg-dark-surface-100 border border-surface-200 dark:border-dark-surface-100 rounded-sm px-3 py-2 select-all break-all">
               {created.key}
             </code>
             <button
               onClick={() => { navigator.clipboard.writeText(created.key); toast.success(t('common.copied')) }}
-              className="btn-secondary text-xs flex-shrink-0"
+              className="btn-secondary text-xs shrink-0"
             >
               {t('common.copy')}
             </button>
@@ -923,7 +923,7 @@ function ApiKeysTab() {
                   {!k.lastUsedAt && <span className="ml-3 not-italic text-slate-400">{t('import.apikeys.never_used')}</span>}
                 </p>
               </div>
-              <button onClick={() => handleRevoke(k.id)} className="btn-ghost p-2 text-red-500 flex-shrink-0">
+              <button onClick={() => handleRevoke(k.id)} className="btn-ghost p-2 text-red-500 shrink-0">
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
@@ -1102,13 +1102,13 @@ export default function ImportPage() {
             {sources.map(src => (
               <div key={src.id} className="card p-4 flex items-center justify-between">
                 <div className="flex items-center gap-4 min-w-0">
-                  <div className="w-10 h-10 rounded-lg bg-brand-50 dark:bg-brand-900/30 flex items-center justify-center flex-shrink-0">
+                  <div className="w-10 h-10 rounded-lg bg-brand-50 dark:bg-brand-900/30 flex items-center justify-center shrink-0">
                     <FileSpreadsheet className="w-5 h-5 text-brand-600 dark:text-brand-400" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="font-medium text-slate-800 dark:text-white truncate">{src.name}</p>
-                      <span className="text-xs font-mono text-slate-400 dark:text-slate-500 flex-shrink-0">#{src.id}</span>
+                      <span className="text-xs font-mono text-slate-400 dark:text-slate-500 shrink-0">#{src.id}</span>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {src.datasourceName} &middot; {src.targetSchema}.{src.targetTable} &middot; {src.sourceFormat.toUpperCase()} &middot; {t(`import.load_mode.${src.loadMode}`)}

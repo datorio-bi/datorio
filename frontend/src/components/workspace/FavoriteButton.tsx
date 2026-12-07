@@ -64,7 +64,7 @@ export default function FavoriteButton({ objectType, objectId, className, size =
     <button
       onClick={toggle}
       className={clsx(
-        'p-1 rounded transition-colors',
+        'p-1 rounded-sm transition-colors',
         isFav
           ? 'text-amber-400 hover:text-amber-500'
           : 'text-slate-300 hover:text-amber-400 dark:text-slate-600 dark:hover:text-amber-400',

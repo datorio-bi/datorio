@@ -39,19 +39,19 @@ export default function ChartMarkerOptions({ cc, update, availableCols }: {
             return (
               <div className="space-y-1">
                 {lines.map((ln, idx) => (
-                  <div key={idx} className="space-y-1 border border-surface-200 dark:border-dark-surface-100 rounded p-1.5">
+                  <div key={idx} className="space-y-1 border border-surface-200 dark:border-dark-surface-100 rounded-sm p-1.5">
                     <div className="flex items-center gap-1.5 text-xs">
                       <NumericInput
                         value={ln.value}
                         onChange={v => updateLine(idx, { value: v ?? 0 })}
-                        className="w-20 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+                        className="w-20 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
                         placeholder={t('designer.chart_threshold_value')}
                       />
                       <input
                         type="color"
                         value={ln.color || '#94a3b8'}
                         onChange={e => updateLine(idx, { color: e.target.value })}
-                        className="w-5 h-5 border-0 rounded cursor-pointer bg-transparent"
+                        className="w-5 h-5 border-0 rounded-sm cursor-pointer bg-transparent"
                       />
                       <input
                         type="text"
@@ -63,7 +63,7 @@ export default function ChartMarkerOptions({ cc, update, availableCols }: {
                         }}
                         placeholder="#hex"
                         maxLength={7}
-                        className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+                        className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
                       />
                       <select
                         value={ln.style || 'dashed'}
@@ -86,7 +86,7 @@ export default function ChartMarkerOptions({ cc, update, availableCols }: {
                       value={ln.label || ''}
                       onChange={e => updateLine(idx, { label: e.target.value || undefined })}
                       placeholder={t('designer.chart_threshold_label')}
-                      className="w-full text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+                      className="w-full text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
                     />
                   </div>
                 ))}
@@ -170,7 +170,7 @@ export default function ChartMarkerOptions({ cc, update, availableCols }: {
                   <NumericInput
                     value={bc.threshold}
                     onChange={v => update({ chartConfig: { ...cc, barConditionalColor: { ...bc, threshold: v ?? 0 } } })}
-                    className="w-24 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+                    className="w-24 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
                   />
                 </div>
                 <div className="flex items-center gap-2">
@@ -179,13 +179,13 @@ export default function ChartMarkerOptions({ cc, update, availableCols }: {
                     type="color"
                     value={bc.colorAbove}
                     onChange={e => update({ chartConfig: { ...cc, barConditionalColor: { ...bc, colorAbove: e.target.value } } })}
-                    className="w-5 h-5 border-0 rounded cursor-pointer bg-transparent"
+                    className="w-5 h-5 border-0 rounded-sm cursor-pointer bg-transparent"
                   />
                   <input
                     type="text"
                     value={bc.colorAbove}
                     onChange={e => update({ chartConfig: { ...cc, barConditionalColor: { ...bc, colorAbove: e.target.value } } })}
-                    className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50 font-mono"
+                    className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50 font-mono"
                   />
                 </div>
                 <div className="flex items-center gap-2">
@@ -194,13 +194,13 @@ export default function ChartMarkerOptions({ cc, update, availableCols }: {
                     type="color"
                     value={bc.colorBelow}
                     onChange={e => update({ chartConfig: { ...cc, barConditionalColor: { ...bc, colorBelow: e.target.value } } })}
-                    className="w-5 h-5 border-0 rounded cursor-pointer bg-transparent"
+                    className="w-5 h-5 border-0 rounded-sm cursor-pointer bg-transparent"
                   />
                   <input
                     type="text"
                     value={bc.colorBelow}
                     onChange={e => update({ chartConfig: { ...cc, barConditionalColor: { ...bc, colorBelow: e.target.value } } })}
-                    className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50 font-mono"
+                    className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50 font-mono"
                   />
                 </div>
                 <div className="flex items-center gap-2">
@@ -289,7 +289,7 @@ export default function ChartMarkerOptions({ cc, update, availableCols }: {
                   <NumericInput
                     value={hl.size || 12}
                     onChange={v => update({ chartConfig: { ...cc, highlightLastPoint: { ...hl, size: v ?? 12 } } })}
-                    className="w-16 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+                    className="w-16 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
                   />
                 </div>
                 <div className="flex items-center gap-2 text-xs">

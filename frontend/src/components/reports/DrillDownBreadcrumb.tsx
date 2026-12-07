@@ -21,7 +21,7 @@ export default function DrillDownBreadcrumb({ stack, onNavigate }: Props) {
         const isLast = idx === stack.length - 1
         const isFirst = idx === 0
         return (
-          <span key={idx} className="flex items-center gap-1 flex-shrink-0">
+          <span key={idx} className="flex items-center gap-1 shrink-0">
             {idx > 0 && <ChevronRight className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600" />}
             {isLast ? (
               <span className="font-medium text-slate-800 dark:text-slate-200">

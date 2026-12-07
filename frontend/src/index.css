@@ -1,8 +1,73 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss' source(none);
+@import './colors.css';
+@source '../index.html';
+@source './';
+
+/* dark: applies under the dark class that themeStore puts on <html> */
+@custom-variant dark (&:is(.dark *));
+/* hover: also on touch screens, so controls shown on hover stay reachable by a tap */
+@custom-variant hover (&:hover);
+
+@theme {
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #2563eb;
+  --color-brand-700: #1d4ed8;
+  --color-brand-800: #1e40af;
+  --color-brand-900: #1e3a8a;
+
+  --color-surface-0: #ffffff;
+  --color-surface-50: #f8fafc;
+  --color-surface-100: #f1f5f9;
+  --color-surface-200: #e2e8f0;
+  --color-surface-300: #cbd5e1;
+
+  --color-dark-surface-0: #0f172a;
+  --color-dark-surface-50: #1e293b;
+  --color-dark-surface-100: #334155;
+  --color-dark-surface-200: #475569;
+  --color-dark-surface-300: #64748b;
+
+  /* Line heights in rem as in Tailwind 3: a child with another font size inherits the height, not a ratio */
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl--line-height: 2.5rem;
+}
 
 @layer base {
+  /* Defaults of Tailwind 3 that Tailwind 4 changed: border colour, placeholder colour, pointer on buttons,
+     browser padding of dropdown options */
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: #e5e7eb;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af;
+  }
+  button,
+  [role='button'] {
+    cursor: pointer;
+  }
+  :disabled {
+    cursor: default;
+  }
+  option {
+    padding: 0 2px 1px;
+  }
+
   body {
     @apply antialiased;
   }
@@ -18,32 +83,36 @@
 }
 
 @layer components {
-  .btn {
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .btn-ghost {
     @apply inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium
            rounded-lg transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-primary {
-    @apply btn bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-800;
+    @apply bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-800;
   }
   .btn-secondary {
-    @apply btn bg-surface-200 dark:bg-dark-surface-100 text-slate-700 dark:text-slate-200
+    @apply bg-surface-200 dark:bg-dark-surface-100 text-slate-700 dark:text-slate-200
            hover:bg-surface-300 dark:hover:bg-dark-surface-200;
   }
   .btn-danger {
-    @apply btn bg-red-600 text-white hover:bg-red-700;
+    @apply bg-red-600 text-white hover:bg-red-700;
   }
   .btn-ghost {
-    @apply btn text-slate-600 dark:text-slate-300 hover:bg-surface-200 dark:hover:bg-dark-surface-100;
+    @apply text-slate-600 dark:text-slate-300 hover:bg-surface-200 dark:hover:bg-dark-surface-100;
   }
   .input {
     @apply w-full px-3 py-2 text-sm rounded-lg border border-surface-300 dark:border-dark-surface-200
            bg-white dark:bg-dark-surface-50 text-slate-900 dark:text-slate-100
            placeholder:text-slate-400 dark:placeholder:text-slate-500
-           focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent
+           focus:outline-hidden focus:ring-2 focus:ring-brand-500 focus:border-transparent
            transition-colors;
   }
   .card {
     @apply bg-white dark:bg-dark-surface-50 rounded-xl border border-surface-200 dark:border-dark-surface-100
-           shadow-sm;
+           shadow-xs;
   }
 }

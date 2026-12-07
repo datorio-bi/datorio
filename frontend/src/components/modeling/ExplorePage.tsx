@@ -138,7 +138,7 @@ export default function ExplorePage() {
 
       <div className="flex gap-4 flex-1 min-h-0">
         {/* Left: field picker */}
-        <div className="w-64 flex-shrink-0 overflow-y-auto space-y-2">
+        <div className="w-64 shrink-0 overflow-y-auto space-y-2">
           <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider px-1">{t('models.fields')}</h3>
           {model.tables.map(table => (
             <div key={table.id}>
@@ -146,7 +146,7 @@ export default function ExplorePage() {
                 setExpandedTables(prev => {
                   const n = new Set(prev); n.has(table.id) ? n.delete(table.id) : n.add(table.id); return n
                 })
-              }} className="flex items-center gap-1.5 w-full text-left px-2 py-1.5 rounded hover:bg-surface-50 dark:hover:bg-dark-surface-50 text-sm">
+              }} className="flex items-center gap-1.5 w-full text-left px-2 py-1.5 rounded-sm hover:bg-surface-50 dark:hover:bg-dark-surface-50 text-sm">
                 {expandedTables.has(table.id) ? <ChevronDown className="w-3.5 h-3.5 text-slate-400" /> : <ChevronDown className="w-3.5 h-3.5 text-slate-400 -rotate-90" />}
                 <Table2 className="w-3.5 h-3.5 text-violet-500" />
                 <span className="font-medium text-slate-700 dark:text-slate-300 truncate">{table.label || table.tableName}</span>
@@ -159,12 +159,12 @@ export default function ExplorePage() {
                     return (
                       <button key={field.id}
                               onClick={() => toggleField(field.id)}
-                              className={`flex items-center gap-2 w-full text-left px-2 py-1 rounded text-sm transition-colors ${
+                              className={`flex items-center gap-2 w-full text-left px-2 py-1 rounded-sm text-sm transition-colors ${
                                 selected
                                   ? 'bg-violet-50 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300'
                                   : 'text-slate-600 dark:text-slate-400 hover:bg-surface-50 dark:hover:bg-dark-surface-50'
                               }`}>
-                        <Icon className="w-3.5 h-3.5 flex-shrink-0" />
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">{field.label}</span>
                       </button>
                     )

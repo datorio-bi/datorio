@@ -55,7 +55,7 @@ export default function Sidebar() {
     )}>
       {/* Logo */}
       <div className="flex items-center h-14 px-4 border-b border-surface-200 dark:border-dark-surface-100">
-        <Logo className="w-8 h-8 flex-shrink-0" />
+        <Logo className="w-8 h-8 shrink-0" />
         {!collapsed && <span className="ml-3 font-semibold text-slate-800 dark:text-slate-100">Datorio</span>}
       </div>
 
@@ -74,7 +74,7 @@ export default function Sidebar() {
                 : 'text-slate-600 dark:text-slate-400 hover:bg-surface-100 dark:hover:bg-dark-surface-100'
             )}
           >
-            <Icon className="w-5 h-5 flex-shrink-0" />
+            <Icon className="w-5 h-5 shrink-0" />
             {!collapsed && <span>{t(i18nKey)}</span>}
           </NavLink>
         ))}

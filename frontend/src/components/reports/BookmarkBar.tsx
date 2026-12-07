@@ -59,10 +59,10 @@ export default function BookmarkBar({ reportId, currentParameters, onApplyBookma
 
   return (
     <div className={`flex items-center gap-2 mb-3 overflow-x-auto ${className}`}>
-      <Bookmark className="w-4 h-4 text-slate-400 flex-shrink-0" />
+      <Bookmark className="w-4 h-4 text-slate-400 shrink-0" />
 
       {bookmarks.map(bm => (
-        <div key={bm.id} className="flex items-center gap-1 group flex-shrink-0">
+        <div key={bm.id} className="flex items-center gap-1 group shrink-0">
           <button
             onClick={() => onApplyBookmark(bm.parameters)}
             className="text-xs px-2.5 py-1 rounded-lg bg-surface-100 dark:bg-dark-surface-100 text-slate-600 dark:text-slate-300 hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors flex items-center gap-1"
@@ -84,7 +84,7 @@ export default function BookmarkBar({ reportId, currentParameters, onApplyBookma
 
       <button
         onClick={() => setShowSave(true)}
-        className="text-xs px-2 py-1 rounded-lg border border-dashed border-surface-300 dark:border-dark-surface-100 text-slate-400 hover:text-brand-500 hover:border-brand-300 transition-colors flex items-center gap-1 flex-shrink-0"
+        className="text-xs px-2 py-1 rounded-lg border border-dashed border-surface-300 dark:border-dark-surface-100 text-slate-400 hover:text-brand-500 hover:border-brand-300 transition-colors flex items-center gap-1 shrink-0"
       >
         <Plus className="w-3 h-3" /> {t('common.save')}
       </button>

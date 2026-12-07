@@ -234,7 +234,7 @@ export default function ScriptEditorPage() {
 
       <div className="flex-1 flex gap-4 min-h-0">
         {/* Left panel — Script list */}
-        <div className="w-72 flex-shrink-0 flex flex-col card p-3">
+        <div className="w-72 shrink-0 flex flex-col card p-3">
           <input
             type="text" value={search} onChange={e => setSearch(e.target.value)}
             placeholder={t('common.search')} className="input mb-2 text-sm"
@@ -264,16 +264,16 @@ export default function ScriptEditorPage() {
               >
                 <div className="flex items-center gap-2">
                   {s.isLibrary ? (
-                    <BookOpen className="w-3.5 h-3.5 text-purple-500 flex-shrink-0" />
+                    <BookOpen className="w-3.5 h-3.5 text-purple-500 shrink-0" />
                   ) : (
-                    <Code2 className="w-3.5 h-3.5 text-brand-500 flex-shrink-0" />
+                    <Code2 className="w-3.5 h-3.5 text-brand-500 shrink-0" />
                   )}
                   <span className="font-medium truncate text-slate-700 dark:text-slate-200">
                     {s.name}
                   </span>
                 </div>
                 <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-400">
-                  <span className="px-1.5 py-0.5 bg-slate-100 dark:bg-dark-surface-3 rounded">
+                  <span className="px-1.5 py-0.5 bg-slate-100 dark:bg-dark-surface-3 rounded-sm">
                     {s.scriptType}
                   </span>
                 </div>
@@ -341,7 +341,7 @@ export default function ScriptEditorPage() {
                   }}
                   className="flex-1 font-mono text-sm p-3 rounded-lg border border-slate-200 dark:border-dark-surface-3
                     bg-slate-50 dark:bg-dark-surface-1 text-slate-800 dark:text-slate-200
-                    resize-none focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    resize-none focus:outline-hidden focus:ring-2 focus:ring-brand-500"
                   spellCheck={false}
                   placeholder="// Write your JavaScript here..."
                 />
@@ -351,7 +351,7 @@ export default function ScriptEditorPage() {
               </div>
 
               {/* Test input + output */}
-              <div className="w-80 flex-shrink-0 flex flex-col gap-3">
+              <div className="w-80 shrink-0 flex flex-col gap-3">
                 <div className="flex-1 flex flex-col">
                   <label className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
                     Test Input (JSON)
@@ -361,7 +361,7 @@ export default function ScriptEditorPage() {
                     onChange={e => setTestInput(e.target.value)}
                     className="flex-1 font-mono text-xs p-2 rounded-lg border border-slate-200 dark:border-dark-surface-3
                       bg-slate-50 dark:bg-dark-surface-1 text-slate-700 dark:text-slate-300 resize-none
-                      focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      focus:outline-hidden focus:ring-2 focus:ring-brand-500"
                     spellCheck={false}
                   />
                 </div>
@@ -385,7 +385,7 @@ export default function ScriptEditorPage() {
                           <span>{result.status} ({result.executionMs}ms)</span>
                         </div>
                         {result.logs.length > 0 && (
-                          <div className="mb-2 p-1.5 bg-slate-100 dark:bg-dark-surface-2 rounded text-slate-600 dark:text-slate-300">
+                          <div className="mb-2 p-1.5 bg-slate-100 dark:bg-dark-surface-2 rounded-sm text-slate-600 dark:text-slate-300">
                             {result.logs.map((l, i) => <div key={i}>→ {l}</div>)}
                           </div>
                         )}

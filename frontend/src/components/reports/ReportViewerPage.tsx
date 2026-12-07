@@ -665,7 +665,7 @@ export default function ReportViewerPage() {
         style={{ position: 'relative' }}
       >
         {isDrillSource && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/70 dark:bg-dark-surface-50/70 backdrop-blur-sm">
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/70 dark:bg-dark-surface-50/70 backdrop-blur-xs">
             <Loader2 className="w-6 h-6 text-brand-500 animate-spin" />
           </div>
         )}
@@ -685,7 +685,7 @@ export default function ReportViewerPage() {
           <div className="absolute top-2 start-2 z-10 flex items-center gap-2">
             <button
               onClick={() => useActionStore.getState().undoDrillReplace(drillEntry.sourceWidgetId)}
-              className="flex items-center gap-1 text-xs px-2 py-1 rounded bg-brand-50 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-900/50 transition-colors"
+              className="flex items-center gap-1 text-xs px-2 py-1 rounded-sm bg-brand-50 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-900/50 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               {t('widget_menu.drill_back')}
@@ -866,7 +866,7 @@ export default function ReportViewerPage() {
   }
 
   const sidePanel = report.parameters.length > 0 && visibleParameters.length > 0 && (
-    <div className="flex flex-shrink-0" style={{ width: filterPanelCollapsed ? 0 : `${filterPanelWidth}px` }}>
+    <div className="flex shrink-0" style={{ width: filterPanelCollapsed ? 0 : `${filterPanelWidth}px` }}>
       <div className={`flex-1 min-w-0 ${filterPanelCollapsed ? 'overflow-hidden' : ''}`}>
         <div className="sticky top-3">
           <div className="card p-2 mb-2">
@@ -901,7 +901,7 @@ export default function ReportViewerPage() {
       {/* Drag handle for resizing filter panel */}
       {!filterPanelCollapsed && (
         <div
-          className="w-1 cursor-col-resize hover:bg-brand-300 dark:hover:bg-brand-700 active:bg-brand-400 transition-colors flex-shrink-0"
+          className="w-1 cursor-col-resize hover:bg-brand-300 dark:hover:bg-brand-700 active:bg-brand-400 transition-colors shrink-0"
           onMouseDown={(e) => {
             e.preventDefault()
             const startX = e.clientX

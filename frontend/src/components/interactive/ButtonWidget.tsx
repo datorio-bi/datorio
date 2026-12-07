@@ -250,7 +250,7 @@ export default function ButtonWidget({
         title={reason}
         className={clsx(
           'inline-flex items-center gap-2 rounded-lg font-medium transition-all',
-          'shadow-sm hover:shadow-md active:scale-[0.98] disabled:opacity-60',
+          'shadow-xs hover:shadow-md active:scale-[0.98] disabled:opacity-60',
           busy ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed',
           size,
           colorClass

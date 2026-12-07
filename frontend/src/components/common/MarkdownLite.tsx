@@ -99,7 +99,7 @@ function renderInline(tokens: Token[]): ReactNode[] {
       case 'text':   return <span key={i}>{tok.content}</span>
       case 'bold':   return <strong key={i} className="font-semibold">{tok.content}</strong>
       case 'italic': return <em key={i}>{tok.content}</em>
-      case 'code':   return <code key={i} className="px-1 py-0.5 bg-slate-700 dark:bg-slate-950 rounded text-[0.85em] font-mono">{tok.content}</code>
+      case 'code':   return <code key={i} className="px-1 py-0.5 bg-slate-700 dark:bg-slate-950 rounded-sm text-[0.85em] font-mono">{tok.content}</code>
       case 'link':   return <a key={i} href={tok.url} target="_blank" rel="noopener noreferrer" className="underline hover:text-blue-300">{tok.content}</a>
     }
   })

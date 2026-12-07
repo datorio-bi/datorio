@@ -125,25 +125,25 @@ export default function DesignerCanvas({ containers = [] }: DesignerCanvasProps)
                     <div
                       key={w.id}
                       className={clsx(
-                        'flex items-center gap-2 px-2 py-1.5 rounded text-xs cursor-pointer',
+                        'flex items-center gap-2 px-2 py-1.5 rounded-sm text-xs cursor-pointer',
                         isSelected ? 'bg-brand-50 dark:bg-brand-900/30' : 'hover:bg-surface-50 dark:hover:bg-dark-surface-100'
                       )}
                       onClick={() => selectWidget(w.id)}
                     >
                       <button
                         onClick={(e) => { e.stopPropagation(); toggleLayerVisibility(w.id) }}
-                        className={clsx('flex-shrink-0', isHidden ? 'text-slate-300 dark:text-slate-600' : 'text-slate-500 dark:text-slate-400')}
+                        className={clsx('shrink-0', isHidden ? 'text-slate-300 dark:text-slate-600' : 'text-slate-500 dark:text-slate-400')}
                       >
                         {isHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
-                      <Icon className={clsx('w-3.5 h-3.5 flex-shrink-0', isHidden ? 'text-slate-300' : 'text-brand-500')} />
+                      <Icon className={clsx('w-3.5 h-3.5 shrink-0', isHidden ? 'text-slate-300' : 'text-brand-500')} />
                       <span
                         className={clsx('flex-1 truncate', isHidden ? 'text-slate-400 line-through' : isSelected ? 'text-brand-700 dark:text-brand-400 font-medium' : 'text-slate-700 dark:text-slate-300')}
                         title={w.title || `Widget #${w.id.slice(0, 6)}`}
                       >
                         {w.title || `Widget #${w.id.slice(0, 6)}`}
                       </span>
-                      <span className="text-[10px] text-slate-400 flex-shrink-0">z{String((w.style as Record<string, unknown>)?.zIndex ?? 0)}</span>
+                      <span className="text-[10px] text-slate-400 shrink-0">z{String((w.style as Record<string, unknown>)?.zIndex ?? 0)}</span>
                     </div>
                   )
                 })}
@@ -474,11 +474,11 @@ function WidgetBlock({
         {/* Header (draggable for move) — hidden for self-contained widgets like BUTTON */}
         {!noHeader && (
           <div
-            className="flex items-center gap-1.5 px-2 py-1.5 border-b border-surface-100 dark:border-dark-surface-100 bg-surface-50 dark:bg-dark-surface-100/50 flex-shrink-0 cursor-grab active:cursor-grabbing"
+            className="flex items-center gap-1.5 px-2 py-1.5 border-b border-surface-100 dark:border-dark-surface-100 bg-surface-50 dark:bg-dark-surface-100/50 shrink-0 cursor-grab active:cursor-grabbing"
             onMouseDown={!previewMode ? (e) => startDrag(e, 'move') : undefined}
           >
             <GripVertical
-              className="w-3 h-3 text-slate-400 dark:text-slate-500 flex-shrink-0"
+              className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0"
             />
             <Icon className="w-3.5 h-3.5 text-brand-500" />
             <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate flex-1">
@@ -488,7 +488,7 @@ function WidgetBlock({
               <button
                 onClick={loadPreview}
                 disabled={previewLoading}
-                className="p-0.5 rounded hover:bg-brand-100 dark:hover:bg-brand-900/30 text-brand-500"
+                className="p-0.5 rounded-sm hover:bg-brand-100 dark:hover:bg-brand-900/30 text-brand-500"
                 title={t('designer.load_preview')}
               >
                 <Play className={`w-3 h-3 ${previewLoading ? 'animate-pulse' : ''}`} />
@@ -561,7 +561,7 @@ function WidgetBlock({
               {(cc.label as string) || widget.title || 'Button'}
             </button>
           ) : widget.widgetType === 'SPACER' ? (
-            <div className="w-full h-full border border-dashed border-slate-200 dark:border-slate-700 rounded flex items-center justify-center">
+            <div className="w-full h-full border border-dashed border-slate-200 dark:border-slate-700 rounded-sm flex items-center justify-center">
               <span className="text-[10px] text-slate-300">Spacer</span>
             </div>
           ) : widget.widgetType === 'DIVIDER' ? (
@@ -602,7 +602,7 @@ function WidgetBlock({
         <div className="absolute top-0 right-0 w-[10px] h-[10px] cursor-ne-resize z-20" onMouseDown={(e) => startDrag(e, 'ne')} />
         <div className="absolute bottom-0 left-0 w-[10px] h-[10px] cursor-sw-resize z-20" onMouseDown={(e) => startDrag(e, 'sw')} />
         <div className="absolute bottom-0 right-0 w-[10px] h-[10px] cursor-se-resize z-20" onMouseDown={(e) => startDrag(e, 'se')}>
-          <div className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 border-b-2 border-r-2 border-slate-400 dark:border-slate-500 rounded-br-sm pointer-events-none" />
+          <div className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 border-b-2 border-r-2 border-slate-400 dark:border-slate-500 rounded-br-xs pointer-events-none" />
         </div>
       </>)}
     </div>

@@ -79,7 +79,7 @@ export default function ChartPieOptions({ cc, update, availableCols, previewRows
                     type="color"
                     value={hex || '#cccccc'}
                     onChange={e => setSegColor(val, e.target.value)}
-                    className="w-5 h-5 border-0 rounded cursor-pointer bg-transparent"
+                    className="w-5 h-5 border-0 rounded-sm cursor-pointer bg-transparent"
                   />
                   <input
                     type="text"
@@ -91,7 +91,7 @@ export default function ChartPieOptions({ cc, update, availableCols, previewRows
                     }}
                     placeholder="#rrggbb"
                     maxLength={7}
-                    className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+                    className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
                   />
                   {hex && (
                     <button

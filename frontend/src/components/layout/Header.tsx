@@ -58,7 +58,7 @@ export default function Header() {
 
   return (
     <header className="h-14 flex items-center justify-between px-6 bg-white dark:bg-dark-surface-50
-                        border-b border-surface-200 dark:border-dark-surface-100 flex-shrink-0">
+                        border-b border-surface-200 dark:border-dark-surface-100 shrink-0">
       <GlobalSearchBar />
 
       <div className="flex items-center gap-2">
@@ -178,7 +178,7 @@ export default function Header() {
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50" onClick={() => setAboutOpen(false)}>
           <div className="bg-white dark:bg-dark-surface-50 rounded-xl shadow-2xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
             <div className="flex items-center gap-3 mb-4">
-              <Logo className="w-10 h-10 flex-shrink-0" />
+              <Logo className="w-10 h-10 shrink-0" />
               <div>
                 <h3 className="text-lg font-semibold text-slate-800 dark:text-white">Datorio BI Platform</h3>
                 <p className="text-xs text-slate-400">{t('header.about_version', { version: __APP_VERSION__ })}</p>

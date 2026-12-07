@@ -82,7 +82,7 @@ export default function TableConfigOptions({ widget, cc, update, availableCols, 
                   type="checkbox"
                   checked={isVisible}
                   onChange={() => handleToggleCol(col)}
-                  className="rounded border-slate-300 flex-shrink-0"
+                  className="rounded-sm border-slate-300 shrink-0"
                 />
                 <span className="text-xs text-slate-600 dark:text-slate-300 flex-1 truncate" title={col}>{col}</span>
                 {!!cc.showTotals && (
@@ -94,7 +94,7 @@ export default function TableConfigOptions({ widget, cc, update, availableCols, 
                       else delete next[col]
                       update({ chartConfig: { ...cc, totalsPerColumn: next } })
                     }}
-                    className="text-[10px] border border-surface-200 dark:border-dark-surface-100 rounded px-0.5 py-0 bg-white dark:bg-dark-surface-200 text-slate-500 dark:text-slate-400 w-16 flex-shrink-0"
+                    className="text-[10px] border border-surface-200 dark:border-dark-surface-100 rounded-sm px-0.5 py-0 bg-white dark:bg-dark-surface-200 text-slate-500 dark:text-slate-400 w-16 shrink-0"
                     title={t('designer.show_totals')}
                   >
                     <option value="">SUM</option>
@@ -108,11 +108,11 @@ export default function TableConfigOptions({ widget, cc, update, availableCols, 
                   </select>
                 )}
                 {!isAllVisible && isVisible && (
-                  <span className="opacity-0 group-hover:opacity-100 flex gap-0.5 flex-shrink-0">
-                    <button onClick={() => moveCol(col, -1)} className="p-0.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded">
+                  <span className="opacity-0 group-hover:opacity-100 flex gap-0.5 shrink-0">
+                    <button onClick={() => moveCol(col, -1)} className="p-0.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-sm">
                       <ArrowUp className="w-3 h-3 text-slate-400" />
                     </button>
-                    <button onClick={() => moveCol(col, 1)} className="p-0.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded">
+                    <button onClick={() => moveCol(col, 1)} className="p-0.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-sm">
                       <ArrowDown className="w-3 h-3 text-slate-400" />
                     </button>
                   </span>
@@ -161,7 +161,7 @@ export default function TableConfigOptions({ widget, cc, update, availableCols, 
             type="checkbox"
             checked={!!cc.showTotals}
             onChange={e => update({ chartConfig: { ...cc, showTotals: e.target.checked, totalsAggregation: e.target.checked ? (cc.totalsAggregation || 'SUM') : undefined } })}
-            className="rounded"
+            className="rounded-sm"
           />
           <span className="text-sm text-slate-600 dark:text-slate-400">{t('designer.show_totals_hint')}</span>
         </label>
@@ -249,7 +249,7 @@ export default function TableConfigOptions({ widget, cc, update, availableCols, 
                         type="color"
                         value={hex || '#ffffff'}
                         onChange={e => setValueColor(val, e.target.value)}
-                        className="w-5 h-5 border-0 rounded cursor-pointer bg-transparent"
+                        className="w-5 h-5 border-0 rounded-sm cursor-pointer bg-transparent"
                       />
                       <input
                         type="text"
@@ -264,7 +264,7 @@ export default function TableConfigOptions({ widget, cc, update, availableCols, 
                         }}
                         placeholder="#rrggbb"
                         maxLength={7}
-                        className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+                        className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
                       />
                       {hex && (
                         <button
@@ -316,7 +316,7 @@ export default function TableConfigOptions({ widget, cc, update, availableCols, 
           return (
             <div className="space-y-2">
               {Object.entries(formatters).map(([col, fmt]) => (
-                <div key={col} className="border border-surface-200 dark:border-dark-surface-100 rounded p-2 space-y-1.5">
+                <div key={col} className="border border-surface-200 dark:border-dark-surface-100 rounded-sm p-2 space-y-1.5">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-medium text-slate-600 dark:text-slate-300 flex-1 truncate" title={col}>{col}</span>
                     <select
@@ -386,7 +386,7 @@ export default function TableConfigOptions({ widget, cc, update, availableCols, 
                             else if (Number.isFinite(Number(v))) setFormatter(col, { ...fmt, max: Number(v) })
                           }}
                           placeholder="auto"
-                          className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+                          className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
                         />
                       </div>
                       <div className="flex items-center gap-2 text-xs">
@@ -395,14 +395,14 @@ export default function TableConfigOptions({ widget, cc, update, availableCols, 
                           type="color"
                           value={fmt.color || '#3b82f6'}
                           onChange={e => setFormatter(col, { ...fmt, color: e.target.value })}
-                          className="w-5 h-5 border-0 rounded cursor-pointer bg-transparent"
+                          className="w-5 h-5 border-0 rounded-sm cursor-pointer bg-transparent"
                         />
                         <input
                           type="text"
                           value={fmt.color || ''}
                           onChange={e => setFormatter(col, { ...fmt, color: e.target.value || undefined })}
                           placeholder="#3b82f6"
-                          className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50 font-mono"
+                          className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50 font-mono"
                         />
                       </div>
                     </div>
@@ -465,12 +465,12 @@ export default function TableConfigOptions({ widget, cc, update, availableCols, 
             update({ chartConfig: { ...cc, columnNumberFormats: Object.keys(next).length > 0 ? next : undefined } })
           }
           const remainingCols = availableCols.filter(c => !(c in formats))
-          const inputClass = 'flex-1 min-w-0 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50'
+          const inputClass = 'flex-1 min-w-0 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50'
 
           return (
             <div className="space-y-2">
               {Object.entries(formats).map(([col, nf]) => (
-                <div key={col} className="border border-surface-200 dark:border-dark-surface-100 rounded p-2 space-y-1.5">
+                <div key={col} className="border border-surface-200 dark:border-dark-surface-100 rounded-sm p-2 space-y-1.5">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-medium text-slate-600 dark:text-slate-300 flex-1 truncate" title={col}>{col}</span>
                     <button
