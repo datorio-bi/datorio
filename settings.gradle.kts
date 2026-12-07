@@ -1,10 +1,9 @@
 rootProject.name = "datorio"
 include("backend")
 
-// The Gradle plugins and their classpath come from Maven Central first: the build host cannot always reach
-// plugins.gradle.org (the TLS handshake is cut), and every plugin used here is published to Central under
-// the module names below, so the plugin markers of the portal are not needed. The portal stays as a fallback.
-// MAVEN_MIRROR, a mirror of Maven Central, replaces both for a build host that reaches neither (see Dockerfile).
+// The Gradle plugins and their classpath come from Maven Central first: every plugin used here is published
+// to Central under the module names below, so the plugin markers of the plugin portal are not needed.
+// The portal stays as a fallback. MAVEN_MIRROR, a mirror of Maven Central, replaces both (see Dockerfile).
 pluginManagement {
     val mavenMirror = System.getenv("MAVEN_MIRROR")?.takeIf { it.isNotBlank() }
     repositories {

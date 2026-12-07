@@ -272,9 +272,20 @@ and publishes the image `ghcr.io/datorio-bi/datorio:latest` on every push to `ma
 registry and restarts the container on a server over SSH with `docker-compose.prod.yml`. Adjust the
 registry, the runner tag and the paths before using it.
 
-The image installs nginx from the Alpine package repository. If the build host cannot reach
-`dl-cdn.alpinelinux.org`, pass a mirror as a build argument:
-`docker build --build-arg ALPINE_MIRROR=https://<mirror>/alpine .` (the GitLab build job does this).
+The image build downloads the backend libraries and Gradle plugins from Maven Central and the Gradle
+plugin portal, the frontend packages from `registry.npmjs.org` and nginx from the Alpine package
+repository. If the build host cannot reach them, pass mirrors as build arguments (each one is optional):
+
+```bash
+docker build \
+  --build-arg MAVEN_MIRROR=https://<maven-central-mirror>/ \
+  --build-arg NPM_REGISTRY=https://<npm-registry-mirror>/ \
+  --build-arg ALPINE_MIRROR=https://<mirror>/alpine .
+```
+
+With `MAVEN_MIRROR` Gradle takes the plugins and the libraries from that mirror only. With
+`NPM_REGISTRY` npm takes the packages of `package-lock.json` from that registry and still checks
+their integrity hashes.
 
 ---
 

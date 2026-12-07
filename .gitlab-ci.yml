@@ -15,20 +15,15 @@ build:
   services:
     - name: docker:29-dind
       alias: dockerhost
-      # TLS is off on purpose (DOCKER_TLS_CERTDIR is empty); with --tls=false the daemon skips its 15 s warning delay.
-      # Docker Hub images come through the Google mirror; the daemon falls back to Docker Hub when it does not answer
       command: ["--tls=false", "--registry-mirror=https://mirror.gcr.io"]
   variables:
     DOCKER_HOST: tcp://dockerhost:2375/
     DOCKER_DRIVER: overlay2
     DOCKER_TLS_CERTDIR: ""
     ALPINE_MIRROR: https://mirror.yandex.ru/mirrors/alpine
-    # The build host does not reach Maven Central, the Gradle plugin portal and registry.npmjs.org,
-    # so the libraries come from these mirrors (see the Dockerfile)
     MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2/
     NPM_REGISTRY: https://registry.npmmirror.com/
   script:
-    # The runner's DOCKER_AUTH_CONFIG holds a file path; the docker 29 client wants JSON there and warns on every command
     - unset DOCKER_AUTH_CONFIG
     - echo $CI_BUILD_TOKEN | docker login -u $HARBOR_USER_CI --password-stdin $CI_REGISTRY_IMAGE
     - docker pull $TAG_LATEST || true
@@ -39,7 +34,6 @@ build:
       - main
 
 deploy:
-  # DOCKER_HOST is the server over ssh, so the job needs no docker:dind service
   image: docker:29
   stage: deploy
   tags:
@@ -49,7 +43,6 @@ deploy:
     DOCKER_CLIENT_TIMEOUT: 900
     COMPOSE_HTTP_TIMEOUT: 900
   before_script:
-    # As in build: the docker 29 client reads DOCKER_AUTH_CONFIG as JSON
     - unset DOCKER_AUTH_CONFIG
     - sed -i 's|https://dl-cdn.alpinelinux.org/alpine|https://mirror.yandex.ru/mirrors/alpine|g' /etc/apk/repositories
     - 'command -v ssh-agent >/dev/null || ( apk update && apk add openssh-client)'
