@@ -5,6 +5,8 @@
 # ── Stage 1: Build Backend ──
 # The Gradle of the image is the version of gradle/wrapper/gradle-wrapper.properties
 FROM gradle:9.9.3-jdk21 AS backend-build
+# A mirror of Maven Central for a build host that cannot reach Central; empty takes Central (settings.gradle.kts)
+ARG MAVEN_MIRROR=
 WORKDIR /app
 COPY settings.gradle.kts build.gradle.kts ./
 COPY gradle ./gradle
@@ -21,7 +23,10 @@ WORKDIR /app
 COPY frontend/package*.json ./
 # SheetJS is not published to the npm registry, package.json takes it from this folder
 COPY frontend/vendor ./vendor
-RUN npm ci
+# An npm registry mirror for a build host that cannot reach registry.npmjs.org; empty takes the npm registry.
+# npm swaps the registry.npmjs.org host of the lock file for it, the integrity hashes stay checked
+ARG NPM_REGISTRY=
+RUN npm ci ${NPM_REGISTRY:+--registry=$NPM_REGISTRY}
 COPY frontend/ ./
 RUN npm run build
 

@@ -11,6 +11,8 @@ allprojects {
     version = "1.1.0"
 
     repositories {
-        mavenCentral()
+        // A mirror of Maven Central instead of Central, when MAVEN_MIRROR is set (see settings.gradle.kts)
+        val mavenMirror = System.getenv("MAVEN_MIRROR")?.takeIf { it.isNotBlank() }
+        if (mavenMirror != null) maven(mavenMirror) else mavenCentral()
     }
 }

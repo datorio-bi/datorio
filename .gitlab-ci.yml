@@ -23,12 +23,16 @@ build:
     DOCKER_DRIVER: overlay2
     DOCKER_TLS_CERTDIR: ""
     ALPINE_MIRROR: https://mirror.yandex.ru/mirrors/alpine
+    # The build host does not reach Maven Central, the Gradle plugin portal and registry.npmjs.org,
+    # so the libraries come from these mirrors (see the Dockerfile)
+    MAVEN_MIRROR: https://maven-central.storage-download.googleapis.com/maven2/
+    NPM_REGISTRY: https://registry.npmmirror.com/
   script:
     # The runner's DOCKER_AUTH_CONFIG holds a file path; the docker 29 client wants JSON there and warns on every command
     - unset DOCKER_AUTH_CONFIG
     - echo $CI_BUILD_TOKEN | docker login -u $HARBOR_USER_CI --password-stdin $CI_REGISTRY_IMAGE
     - docker pull $TAG_LATEST || true
-    - docker build --build-arg ALPINE_MIRROR=$ALPINE_MIRROR --cache-from $TAG_LATEST -t $TAG_LATEST .
+    - docker build --build-arg ALPINE_MIRROR=$ALPINE_MIRROR --build-arg MAVEN_MIRROR=$MAVEN_MIRROR --build-arg NPM_REGISTRY=$NPM_REGISTRY --cache-from $TAG_LATEST -t $TAG_LATEST .
     - docker push $TAG_LATEST
   only:
     refs:
