@@ -320,7 +320,7 @@ export default function PropertyPanel() {
             <button
               onClick={() => setSqlEditorOpen(true)}
               disabled={!widget.datasourceId}
-              className="absolute top-1 right-1 p-1 rounded hover:bg-surface-200 dark:hover:bg-dark-surface-100 text-slate-400 hover:text-slate-600 disabled:opacity-30"
+              className="absolute top-1 right-1 p-1 rounded-sm hover:bg-surface-200 dark:hover:bg-dark-surface-100 text-slate-400 hover:text-slate-600 disabled:opacity-30"
               title={t('designer.open_sql_editor')}
             >
               <MoreVertical className="w-3.5 h-3.5" />
@@ -493,15 +493,15 @@ export default function PropertyPanel() {
                 <div key={col} className="flex items-center gap-2">
                   <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer hover:text-slate-800 dark:hover:text-white flex-1">
                     <input type="checkbox" checked={chartAllSelected || chartValFields.includes(col)}
-                      onChange={() => toggleValueField(col)} className="rounded border-slate-300" />
+                      onChange={() => toggleValueField(col)} className="rounded-sm border-slate-300" />
                     {col}
                   </label>
                   <input type="color" value={currentColor || '#5470c6'} onChange={e => setColor(e.target.value)}
-                    title={t('designer.series_color')} className="w-5 h-5 border-0 rounded cursor-pointer bg-transparent" />
+                    title={t('designer.series_color')} className="w-5 h-5 border-0 rounded-sm cursor-pointer bg-transparent" />
                   <input type="text" value={currentColor}
                     onChange={e => { const v = e.target.value.trim(); if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) setColor(v.toLowerCase()); else if (v === '') setColor('') }}
                     placeholder="#hex" maxLength={7}
-                    className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50" />
+                    className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50" />
                 </div>
               )
             })}
@@ -518,7 +518,7 @@ export default function PropertyPanel() {
           {chartEffFields.map(col => (
             <label key={col} className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer hover:text-slate-800 dark:hover:text-white">
               <input type="checkbox" checked={Array.isArray(chartRegFields) && chartRegFields.includes(col)}
-                onChange={() => toggleRegressionField(col)} className="rounded border-slate-300" />
+                onChange={() => toggleRegressionField(col)} className="rounded-sm border-slate-300" />
               {col}
             </label>
           ))}
@@ -616,7 +616,7 @@ export default function PropertyPanel() {
           <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 cursor-pointer">
             <input type="checkbox" checked={!!chartCc.showDataLabels}
               onChange={e => update({ chartConfig: { ...chartCc, showDataLabels: e.target.checked } })}
-              className="rounded border-slate-300" />
+              className="rounded-sm border-slate-300" />
             {t('designer.show_data_labels')}
           </label>
           {!!chartCc.showDataLabels && (
@@ -661,19 +661,19 @@ export default function PropertyPanel() {
               <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 cursor-pointer">
                 <input type="checkbox" checked={chartCc.dataLabelThousandsSep !== false}
                   onChange={e => update({ chartConfig: { ...chartCc, dataLabelThousandsSep: e.target.checked } })}
-                  className="rounded border-slate-300" />
+                  className="rounded-sm border-slate-300" />
                 {t('designer.data_label_thousands_sep')}
               </label>
               <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 cursor-pointer">
                 <input type="checkbox" checked={!!chartCc.dataLabelBoxed}
                   onChange={e => update({ chartConfig: { ...chartCc, dataLabelBoxed: e.target.checked } })}
-                  className="rounded border-slate-300" />
+                  className="rounded-sm border-slate-300" />
                 {t('designer.data_label_boxed')}
               </label>
               <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 cursor-pointer">
                 <input type="checkbox" checked={!!chartCc.dataLabelSpread}
                   onChange={e => update({ chartConfig: { ...chartCc, dataLabelSpread: e.target.checked } })}
-                  className="rounded border-slate-300" />
+                  className="rounded-sm border-slate-300" />
                 {t('designer.data_label_spread')}
               </label>
               <select value={String(chartCc.dataLabelRotation || 0)}
@@ -787,7 +787,7 @@ export default function PropertyPanel() {
         >
           <Trash2 className="w-4 h-4" />
         </button>
-        <span className="ml-auto text-xs text-slate-400 dark:text-slate-500 px-2 py-0.5 bg-surface-100 dark:bg-dark-surface-100 rounded">
+        <span className="ml-auto text-xs text-slate-400 dark:text-slate-500 px-2 py-0.5 bg-surface-100 dark:bg-dark-surface-100 rounded-sm">
           {({
             CHART: t('widgets.type.chart'), TABLE: t('widgets.type.table'), KPI: t('widgets.type.kpi'),
             TEXT: t('widgets.type.text'), FILTER: t('widgets.type.filter'), IMAGE: t('widgets.type.image'),
@@ -1051,7 +1051,7 @@ function ParamMappingEditor({
                 placeholder={t('designer.param_mapping_report_param')}
                 className="input text-xs py-0.5 flex-1 min-w-0"
               />
-              <button onClick={() => handleRemove(key)} className="btn-ghost p-0.5 text-red-400 hover:text-red-500 flex-shrink-0">
+              <button onClick={() => handleRemove(key)} className="btn-ghost p-0.5 text-red-400 hover:text-red-500 shrink-0">
                 <X className="w-3 h-3" />
               </button>
             </div>
@@ -1109,7 +1109,7 @@ function SqlEditorModal({ sql, datasourceId, parameters, onSave, onClose }: {
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50" onClick={onClose}>
       <div className="bg-white dark:bg-dark-surface-50 rounded-xl shadow-2xl flex flex-col m-4" style={{ width: 'calc(100vw - 80px)', height: 'calc(100vh - 80px)' }} onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-3 border-b border-surface-200 dark:border-dark-surface-100 flex-shrink-0">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-surface-200 dark:border-dark-surface-100 shrink-0">
           <h3 className="text-base font-semibold text-slate-800 dark:text-white">{t('designer.sql_editor')}</h3>
           <div className="flex items-center gap-2">
             {datasourceId && (
@@ -1204,13 +1204,13 @@ export function AddColorValueRow({
         onChange={e => setValue(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit() } }}
         placeholder={placeholder}
-        className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+        className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
       />
       <input
         type="color"
         value={color}
         onChange={e => setColor(e.target.value)}
-        className="w-5 h-5 border-0 rounded cursor-pointer bg-transparent"
+        className="w-5 h-5 border-0 rounded-sm cursor-pointer bg-transparent"
       />
       <input
         type="text"
@@ -1222,7 +1222,7 @@ export function AddColorValueRow({
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit() } }}
         placeholder="#hex"
         maxLength={7}
-        className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+        className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
       />
       <button
         onClick={commit}
@@ -1257,20 +1257,20 @@ export function ColorStopsEditor({ stops, onChange, addLabel }: {
           <NumericInput
             value={stop.at}
             onChange={v => updateStop(idx, { at: v ?? 0 })}
-            className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+            className="flex-1 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
             placeholder="at"
           />
           <input
             type="color"
             value={stop.color}
             onChange={e => updateStop(idx, { color: e.target.value })}
-            className="w-5 h-5 border-0 rounded cursor-pointer bg-transparent"
+            className="w-5 h-5 border-0 rounded-sm cursor-pointer bg-transparent"
           />
           <input
             type="text"
             value={stop.color}
             onChange={e => updateStop(idx, { color: e.target.value })}
-            className="w-16 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50 font-mono"
+            className="w-16 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50 font-mono"
             placeholder="#hex"
           />
           <button

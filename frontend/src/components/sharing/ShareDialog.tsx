@@ -124,7 +124,7 @@ export default function ShareDialog({ objectType, objectId, objectName, onClose 
               {t('sharing.share_title', { name: objectName })}
             </h2>
           </div>
-          <button onClick={onClose} className="p-1 rounded hover:bg-surface-100 dark:hover:bg-dark-surface-100">
+          <button onClick={onClose} className="p-1 rounded-sm hover:bg-surface-100 dark:hover:bg-dark-surface-100">
             <X className="w-5 h-5 text-slate-400" />
           </button>
         </div>
@@ -230,7 +230,7 @@ export default function ShareDialog({ objectType, objectId, objectName, onClose 
                     <select
                       value={share.accessLevel}
                       onChange={e => handleLevelChange(share, e.target.value)}
-                      className={clsx('text-xs font-medium px-2 py-1 rounded border-0 cursor-pointer',
+                      className={clsx('text-xs font-medium px-2 py-1 rounded-sm border-0 cursor-pointer',
                         accessBadgeColor[share.accessLevel] || accessBadgeColor.VIEW
                       )}
                     >
@@ -240,7 +240,7 @@ export default function ShareDialog({ objectType, objectId, objectName, onClose 
                     </select>
                     <button
                       onClick={() => handleRevoke(share)}
-                      className="p-1 rounded text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
+                      className="p-1 rounded-sm text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
                       title={t('sharing.revoke')}
                     >
                       <Trash2 className="w-4 h-4" />

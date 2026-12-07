@@ -253,7 +253,7 @@ export default function ModelEditorPage() {
                   <Table2 className="w-4 h-4 text-violet-500" />
                   <span className="font-medium text-slate-800 dark:text-white">{table.label || table.tableName}</span>
                   <span className="text-xs text-slate-400">{table.alias}</span>
-                  {table.isPrimary && <span className="text-xs bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-400 px-1.5 py-0.5 rounded">primary</span>}
+                  {table.isPrimary && <span className="text-xs bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-400 px-1.5 py-0.5 rounded-sm">primary</span>}
                 </div>
                 <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
                   <span className="text-xs text-slate-400 mr-2">{table.fields.length} {t('models.fields').toLowerCase()}</span>
@@ -269,7 +269,7 @@ export default function ModelEditorPage() {
                     const roleColor = ROLE_COLORS[field.fieldRole] || ROLE_COLORS.DIMENSION
                     return (
                       <div key={field.id} className={`flex items-center gap-3 px-4 py-2 text-sm ${field.hidden ? 'opacity-50' : ''}`}>
-                        <div className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 ${roleColor}`}>
+                        <div className={`w-6 h-6 rounded-sm flex items-center justify-center shrink-0 ${roleColor}`}>
                           <RoleIcon className="w-3.5 h-3.5" />
                         </div>
                         <div className="flex-1 min-w-0">
@@ -280,7 +280,7 @@ export default function ModelEditorPage() {
                         </div>
                         <select value={field.fieldRole}
                                 onChange={e => handleChangeRole(field, e.target.value)}
-                                className="text-xs border border-surface-200 dark:border-dark-surface-100 rounded px-1.5 py-0.5 bg-white dark:bg-dark-surface-50 text-slate-600 dark:text-slate-300">
+                                className="text-xs border border-surface-200 dark:border-dark-surface-100 rounded-sm px-1.5 py-0.5 bg-white dark:bg-dark-surface-50 text-slate-600 dark:text-slate-300">
                           <option value="DIMENSION">Dimension</option>
                           <option value="MEASURE">Measure</option>
                           <option value="TIME_DIMENSION">Time</option>
@@ -288,7 +288,7 @@ export default function ModelEditorPage() {
                         {field.fieldRole === 'MEASURE' && (
                           <select value={field.aggregation || 'SUM'}
                                   onChange={e => handleChangeAggregation(field, e.target.value)}
-                                  className="text-xs border border-surface-200 dark:border-dark-surface-100 rounded px-1.5 py-0.5 bg-white dark:bg-dark-surface-50 text-slate-600 dark:text-slate-300">
+                                  className="text-xs border border-surface-200 dark:border-dark-surface-100 rounded-sm px-1.5 py-0.5 bg-white dark:bg-dark-surface-50 text-slate-600 dark:text-slate-300">
                             <option value="SUM">SUM</option>
                             <option value="AVG">AVG</option>
                             <option value="COUNT">COUNT</option>
@@ -389,7 +389,7 @@ export default function ModelEditorPage() {
           ) : model.relationships.map(rel => (
             <div key={rel.id} className="card p-3">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-medium px-1.5 py-0.5 rounded bg-surface-100 dark:bg-dark-surface-100 text-slate-600 dark:text-slate-300">
+                <span className="text-xs font-medium px-1.5 py-0.5 rounded-sm bg-surface-100 dark:bg-dark-surface-100 text-slate-600 dark:text-slate-300">
                   {rel.joinType} JOIN
                 </span>
                 <button onClick={() => handleRemoveRelationship(rel.id)} className="btn-ghost p-1 text-red-500"><Trash2 className="w-3 h-3" /></button>
@@ -397,7 +397,7 @@ export default function ModelEditorPage() {
               <div className="flex items-center gap-2 text-sm">
                 <span className="text-slate-800 dark:text-white font-medium">{rel.leftTableAlias}</span>
                 <span className="text-slate-400">.{rel.leftColumn}</span>
-                <ArrowRight className="w-3.5 h-3.5 text-violet-400 flex-shrink-0" />
+                <ArrowRight className="w-3.5 h-3.5 text-violet-400 shrink-0" />
                 <span className="text-slate-800 dark:text-white font-medium">{rel.rightTableAlias}</span>
                 <span className="text-slate-400">.{rel.rightColumn}</span>
               </div>

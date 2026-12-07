@@ -21,7 +21,7 @@ export default function LayerTogglePanel({ layers, onToggle, compact = false }: 
           key={layer.id}
           onClick={() => onToggle(layer.id, !layer.isVisible)}
           className={clsx(
-            'flex items-center gap-1.5 px-2 py-1 rounded text-xs transition-all',
+            'flex items-center gap-1.5 px-2 py-1 rounded-sm text-xs transition-all',
             'hover:bg-surface-100 dark:hover:bg-dark-surface-100',
             layer.isVisible
               ? 'text-slate-700 dark:text-slate-300'
@@ -32,7 +32,7 @@ export default function LayerTogglePanel({ layers, onToggle, compact = false }: 
           {/* Color indicator */}
           {layer.color && (
             <span
-              className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+              className="w-2.5 h-2.5 rounded-full shrink-0"
               style={{ backgroundColor: layer.color, opacity: layer.isVisible ? 1 : 0.3 }}
             />
           )}

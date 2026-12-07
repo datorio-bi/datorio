@@ -482,7 +482,7 @@ export default function EnhancedParameterPanel({
                   si > 0 && 'pt-2 border-t border-surface-200 dark:border-dark-surface-100',
                 )}
               >
-                {collapsed ? <ChevronRight className="w-4 h-4 flex-shrink-0" /> : <ChevronDown className="w-4 h-4 flex-shrink-0" />}
+                {collapsed ? <ChevronRight className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
                 <span className="min-w-0 break-words">{section.title}</span>
                 {collapsed && <span className="text-xs font-normal text-slate-400">({section.items.length})</span>}
               </button>
@@ -527,7 +527,7 @@ function TypeaheadControl({ value, paramName, reportId, columnName, initialOptio
   const [options, setOptions] = useState<string[]>(initialOptions || [])
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>()
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   const containerRef = useRef<HTMLDivElement>(null)
 
   // Update options when initialOptions change (e.g. after cascade reload)
@@ -685,7 +685,7 @@ function MultiCheckboxControl({ value, options, onChange }: {
     <div className="flex flex-wrap gap-1.5">
       {options.map(opt => (
         <label key={opt} className={clsx(
-          'inline-flex items-center gap-1 px-2 py-1 rounded text-xs cursor-pointer transition-colors',
+          'inline-flex items-center gap-1 px-2 py-1 rounded-sm text-xs cursor-pointer transition-colors',
           selected.includes(opt)
             ? 'bg-brand-100 text-brand-700 dark:bg-brand-900/30 dark:text-brand-400'
             : 'bg-surface-100 text-slate-500 hover:bg-surface-200 dark:bg-dark-surface-100 dark:text-slate-400'
@@ -740,7 +740,7 @@ function SearchableChecklist({ selected, options, onToggle, onSelect }: {
           <button type="button" onClick={invertShown} className={bulkButton}>{t('common.invert')}</button>
         </div>
       )}
-      <div className="max-h-48 overflow-y-auto rounded border border-surface-200 dark:border-dark-surface-100 py-1">
+      <div className="max-h-48 overflow-y-auto rounded-sm border border-surface-200 dark:border-dark-surface-100 py-1">
         {shown.map(opt => (
           <label key={opt} className="flex items-center gap-2 px-2 py-0.5 text-xs cursor-pointer hover:bg-surface-100 dark:hover:bg-dark-surface-100">
             <input type="checkbox" checked={selected.includes(opt)} onChange={() => onToggle(opt)} className="h-3.5 w-3.5" />

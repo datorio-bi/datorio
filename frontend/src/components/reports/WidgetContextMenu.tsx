@@ -54,7 +54,7 @@ export default function WidgetContextMenu({ rawSql, datasourceId, data, title, p
       <div ref={menuRef} className="relative">
         <button
           onClick={() => setOpen(v => !v)}
-          className="p-1 rounded hover:bg-surface-100 dark:hover:bg-dark-surface-100 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+          className="p-1 rounded-sm hover:bg-surface-100 dark:hover:bg-dark-surface-100 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
           title={t('widget_menu.title')}
         >
           <MoreVertical className="w-4 h-4" />
@@ -142,7 +142,7 @@ function QueryModal({ sql, datasourceId, title, onClose }: { sql: string; dataso
         style={{ width: 'calc(100vw - 120px)', height: 'calc(100vh - 120px)' }}
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-3 border-b border-surface-200 dark:border-dark-surface-100 flex-shrink-0">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-surface-200 dark:border-dark-surface-100 shrink-0">
           <h3 className="text-base font-semibold text-slate-800 dark:text-white">
             {t('widget_menu.view_query')}{title ? ` - ${title}` : ''}
           </h3>

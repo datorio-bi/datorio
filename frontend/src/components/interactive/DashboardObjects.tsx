@@ -24,7 +24,7 @@ export function WebPageWidget({ url, title, allowFullscreen = true }: WebPageWid
   return (
     <div className="h-full flex flex-col">
       {title && (
-        <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1 px-1 flex-shrink-0">
+        <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1 px-1 shrink-0">
           {title}
         </h3>
       )}
@@ -343,7 +343,7 @@ export function DownloadButtonWidget({ reportId, format, label, color }: Downloa
       <button
         onClick={handleDownload}
         className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm
-          shadow-sm hover:shadow-md active:scale-[0.98] transition-all text-white"
+          shadow-xs hover:shadow-md active:scale-[0.98] transition-all text-white"
         style={{ backgroundColor: color || '#10b981' }}
       >
         ⬇ {label || `Download ${format.toUpperCase()}`}

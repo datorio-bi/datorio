@@ -43,7 +43,7 @@ export default function ParameterControlConfigPanel({ reportId, parameters, onPa
     multi: boolean
     selected: string[]
   } | null>(null)
-  const pickerDebounceRef = useRef<ReturnType<typeof setTimeout>>()
+  const pickerDebounceRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [sqlEditor, setSqlEditor] = useState<{ paramName: string; sql: string; datasourceId: number } | null>(null)
 
   const load = () => {
@@ -265,7 +265,7 @@ export default function ParameterControlConfigPanel({ reportId, parameters, onPa
                         {ctrl?.datasourceId && (
                           <button
                             onClick={() => setSqlEditor({ paramName: p.name, sql: ctrl?.optionsQuery || '', datasourceId: ctrl.datasourceId! })}
-                            className="p-1 rounded hover:bg-surface-200 dark:hover:bg-dark-surface-100 text-slate-400 hover:text-slate-600 flex-shrink-0"
+                            className="p-1 rounded-sm hover:bg-surface-200 dark:hover:bg-dark-surface-100 text-slate-400 hover:text-slate-600 shrink-0"
                             title={t('designer.open_sql_editor')}
                           >
                             <MoreVertical className="w-3.5 h-3.5" />
@@ -321,7 +321,7 @@ export default function ParameterControlConfigPanel({ reportId, parameters, onPa
                   const checked = picker.selected.includes(opt)
                   return (
                     <label key={opt}
-                      className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-sm rounded hover:bg-surface-50 dark:hover:bg-dark-surface-100 cursor-pointer">
+                      className="flex items-center gap-2 w-full text-left px-2 py-1.5 text-sm rounded-sm hover:bg-surface-50 dark:hover:bg-dark-surface-100 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -335,7 +335,7 @@ export default function ParameterControlConfigPanel({ reportId, parameters, onPa
               ) : (
                 pickerVisible.map(opt => (
                   <button key={opt} onClick={() => selectDefault(picker.paramName, opt)}
-                    className="w-full text-left px-2 py-1.5 text-sm rounded hover:bg-surface-50 dark:hover:bg-dark-surface-100 truncate">
+                    className="w-full text-left px-2 py-1.5 text-sm rounded-sm hover:bg-surface-50 dark:hover:bg-dark-surface-100 truncate">
                     {opt}
                   </button>
                 ))
@@ -407,7 +407,7 @@ function OptionsSqlEditorModal({ sql, datasourceId, onSave, onClose }: {
       <div className="bg-white dark:bg-dark-surface-50 rounded-xl shadow-2xl flex flex-col m-4"
         style={{ width: 'calc(100vw - 80px)', height: 'calc(100vh - 80px)' }}
         onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-3 border-b border-surface-200 dark:border-dark-surface-100 flex-shrink-0">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-surface-200 dark:border-dark-surface-100 shrink-0">
           <h3 className="text-base font-semibold text-slate-800 dark:text-white">{t('interactive.control.options_sql')}</h3>
           <div className="flex items-center gap-2">
             <button onClick={handleExecute} disabled={executing} className="btn-secondary text-xs px-2.5 py-1.5">

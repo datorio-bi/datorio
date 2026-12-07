@@ -60,7 +60,7 @@ export default function OverlayLayer({ overlays, editable = false, onUpdate, onD
         >
           {/* Edit grip */}
           {editable && (
-            <div className="absolute -top-5 left-0 flex items-center gap-1 bg-white dark:bg-slate-700 rounded px-1 py-0.5 shadow text-[10px] opacity-0 hover:opacity-100 transition-opacity">
+            <div className="absolute -top-5 left-0 flex items-center gap-1 bg-white dark:bg-slate-700 rounded-sm px-1 py-0.5 shadow-sm text-[10px] opacity-0 hover:opacity-100 transition-opacity">
               <GripHorizontal className="w-3 h-3 text-slate-400" />
               <button
                 onClick={(e) => { e.stopPropagation(); onDelete?.(overlay.id) }}

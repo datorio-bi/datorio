@@ -122,7 +122,7 @@ export default function ModelListPage() {
             <div key={m.id} className="card p-4 flex items-center justify-between hover:shadow-md transition-shadow cursor-pointer"
                  onClick={() => navigate(`/models/${m.id}`)}>
               <div className="flex items-center gap-4 min-w-0">
-                <div className="w-10 h-10 rounded-lg bg-violet-50 dark:bg-violet-900/30 flex items-center justify-center flex-shrink-0">
+                <div className="w-10 h-10 rounded-lg bg-violet-50 dark:bg-violet-900/30 flex items-center justify-center shrink-0">
                   <Boxes className="w-5 h-5 text-violet-600 dark:text-violet-400" />
                 </div>
                 <div className="min-w-0">

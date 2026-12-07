@@ -142,10 +142,10 @@ export default function TagManager({ objectType, objectId, compact = false }: Ta
               <button
                 key={t.id}
                 onClick={() => assignTag(t.id)}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left hover:bg-surface-50 dark:hover:bg-dark-surface-100"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm text-left hover:bg-surface-50 dark:hover:bg-dark-surface-100"
               >
                 <span
-                  className="w-3 h-3 rounded-full flex-shrink-0"
+                  className="w-3 h-3 rounded-full shrink-0"
                   style={{ backgroundColor: t.color || '#94a3b8' }}
                 />
                 <span className="text-xs text-slate-700 dark:text-slate-200">{t.name}</span>

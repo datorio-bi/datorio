@@ -29,7 +29,7 @@ export default function TabContainer({ container, children, labels: propLabels, 
     return (
       <div className="h-full flex flex-col">
         {/* Tab header */}
-        <div className="flex border-b border-surface-200 dark:border-dark-surface-100 mb-2 flex-shrink-0">
+        <div className="flex border-b border-surface-200 dark:border-dark-surface-100 mb-2 shrink-0">
           {labels.map((label, i) => (
             <button
               key={i}

@@ -263,18 +263,18 @@ export default function ReportListPage() {
         )}
       >
         {open
-          ? <ChevronDown className="w-4 h-4 text-slate-400 flex-shrink-0" />
-          : <ChevronRight className="w-4 h-4 text-slate-400 flex-shrink-0" />}
+          ? <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+          : <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
         {open
-          ? <FolderOpen className="w-4 h-4 text-brand-500 flex-shrink-0" />
-          : <Folder className="w-4 h-4 text-brand-500 flex-shrink-0" />}
+          ? <FolderOpen className="w-4 h-4 text-brand-500 shrink-0" />
+          : <Folder className="w-4 h-4 text-brand-500 shrink-0" />}
         <span className="text-sm font-medium text-slate-700 dark:text-slate-200">{name}</span>
         <span className="text-xs text-slate-400">({count})</span>
         {canAddSub && canCreate && (
           <button
             type="button"
             onClick={e => { e.stopPropagation(); expandFolder(id); setNewFolder({ parentId: id }); setNewFolderName('') }}
-            className="ml-auto opacity-0 group-hover:opacity-100 p-1 rounded text-slate-400 hover:text-brand-600 hover:bg-surface-100 dark:hover:bg-dark-surface-200 transition"
+            className="ml-auto opacity-0 group-hover:opacity-100 p-1 rounded-sm text-slate-400 hover:text-brand-600 hover:bg-surface-100 dark:hover:bg-dark-surface-200 transition"
             title={t('reports.add_subfolder')}
           >
             <FolderPlus className="w-3.5 h-3.5" />
@@ -297,8 +297,8 @@ export default function ReportListPage() {
       )}
     >
       <div className="min-w-0 flex items-center gap-2" style={{ paddingLeft: 12 + depth * 18 }}>
-        <GripVertical className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 flex-shrink-0 opacity-0 group-hover:opacity-100 cursor-grab" />
-        <span className="text-xs text-slate-400 dark:text-slate-500 font-mono flex-shrink-0">#{r.id}</span>
+        <GripVertical className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 shrink-0 opacity-0 group-hover:opacity-100 cursor-grab" />
+        <span className="text-xs text-slate-400 dark:text-slate-500 font-mono shrink-0">#{r.id}</span>
         <div className="min-w-0">
           <Link dir="auto" to={`/reports/${r.slug}`} className="font-medium text-slate-800 dark:text-white hover:text-brand-600 dark:hover:text-brand-400 truncate block">
             {r.name}
@@ -330,7 +330,7 @@ export default function ReportListPage() {
       <div className="flex items-start justify-between mb-2">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-0.5">
-            <span className="text-xs text-slate-400 dark:text-slate-500 font-mono flex-shrink-0">#{r.id}</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500 font-mono shrink-0">#{r.id}</span>
             {/* dir="auto": a name or description in another script is cut at its own end */}
             <Link dir="auto" to={`/reports/${r.slug}`} className="text-base font-semibold text-slate-800 dark:text-white hover:text-brand-600 dark:hover:text-brand-400 truncate block">
               {r.name}
@@ -338,7 +338,7 @@ export default function ReportListPage() {
           </div>
           <p dir="auto" className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">{r.description || t('reports.no_description')}</p>
         </div>
-        <span className={clsx('text-xs px-2 py-0.5 rounded-full font-medium ml-2 flex-shrink-0', statusBadge(r.status))}>
+        <span className={clsx('text-xs px-2 py-0.5 rounded-full font-medium ml-2 shrink-0', statusBadge(r.status))}>
           {statusLabel(r.status)}
         </span>
       </div>
@@ -409,7 +409,7 @@ export default function ReportListPage() {
       {/* Inline folder creation bar */}
       {newFolder && (
         <div className="flex items-center gap-2 mb-4 p-2 card">
-          <Folder className="w-4 h-4 text-brand-500 flex-shrink-0" />
+          <Folder className="w-4 h-4 text-brand-500 shrink-0" />
           {newFolder.parentId != null && (
             <span className="text-xs text-slate-400 whitespace-nowrap">{t('reports.in_folder')}: {folderNameById(newFolder.parentId)}</span>
           )}

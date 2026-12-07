@@ -64,14 +64,14 @@ export default function OptionsPane({ options, categories, ctx }: {
       case 'checkbox':
         return (
           <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 cursor-pointer">
-            <input type="checkbox" className="rounded border-slate-300"
+            <input type="checkbox" className="rounded-sm border-slate-300"
               checked={!!o.get?.(ctx)} onChange={e => o.set?.(ctx, e.target.checked)} />
             {t(o.nameKey)}
           </label>
         )
       case 'color':
         return (
-          <input type="color" className="w-8 h-8 border-0 rounded cursor-pointer bg-transparent"
+          <input type="color" className="w-8 h-8 border-0 rounded-sm cursor-pointer bg-transparent"
             value={String(o.get?.(ctx) || '#5470c6')} onChange={e => o.set?.(ctx, e.target.value)} />
         )
       case 'select':
@@ -137,7 +137,7 @@ export default function OptionsPane({ options, categories, ctx }: {
               onClick={() => toggle(cat.id)}
               className="w-full flex items-center gap-2 py-2 text-left"
             >
-              <ChevronDown className={clsx('w-3.5 h-3.5 text-slate-400 transition-transform flex-shrink-0', isCollapsed && '-rotate-90')} />
+              <ChevronDown className={clsx('w-3.5 h-3.5 text-slate-400 transition-transform shrink-0', isCollapsed && '-rotate-90')} />
               <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{t(cat.nameKey)}</span>
             </button>
             {!isCollapsed && <div className="pb-3 space-y-3">{opts.map(field)}</div>}

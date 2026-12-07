@@ -566,7 +566,7 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
           <select
             value={userPageSize || ''}
             onChange={e => handlePageSizeChange(e.target.value)}
-            className="text-[10px] border border-surface-200 dark:border-dark-surface-100 rounded px-1 py-0.5 bg-white dark:bg-dark-surface-200 text-slate-600 dark:text-slate-300"
+            className="text-[10px] border border-surface-200 dark:border-dark-surface-100 rounded-sm px-1 py-0.5 bg-white dark:bg-dark-surface-200 text-slate-600 dark:text-slate-300"
           >
             <option value="0">{t('common.pagination.auto')}</option>
             <option value="10">10</option>
@@ -581,7 +581,7 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
           <button
             onClick={() => setZoom(z => Math.max(50, z - 10))}
             disabled={zoom <= 50}
-            className="p-0.5 rounded hover:bg-surface-100 dark:hover:bg-dark-surface-100 disabled:opacity-30 text-slate-500"
+            className="p-0.5 rounded-sm hover:bg-surface-100 dark:hover:bg-dark-surface-100 disabled:opacity-30 text-slate-500"
             title={t('charts.zoom_out')}
           >
             <ZoomOut className="w-3.5 h-3.5" />
@@ -596,7 +596,7 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
           <button
             onClick={() => setZoom(z => Math.min(200, z + 10))}
             disabled={zoom >= 200}
-            className="p-0.5 rounded hover:bg-surface-100 dark:hover:bg-dark-surface-100 disabled:opacity-30 text-slate-500"
+            className="p-0.5 rounded-sm hover:bg-surface-100 dark:hover:bg-dark-surface-100 disabled:opacity-30 text-slate-500"
             title={t('charts.zoom_in')}
           >
             <ZoomIn className="w-3.5 h-3.5" />
@@ -608,14 +608,14 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
             <>
               <button
                 onClick={() => exportCsv(visibleCols, allRows as Record<string, unknown>[], filename)}
-                className="text-[10px] px-1.5 py-0.5 rounded hover:bg-surface-100 dark:hover:bg-dark-surface-100 text-slate-500 dark:text-slate-400 flex items-center gap-0.5"
+                className="text-[10px] px-1.5 py-0.5 rounded-sm hover:bg-surface-100 dark:hover:bg-dark-surface-100 text-slate-500 dark:text-slate-400 flex items-center gap-0.5"
                 title={t('common.export_csv')}
               >
                 <Download className="w-3 h-3" /> CSV
               </button>
               <button
                 onClick={() => exportXlsx(visibleCols, allRows as Record<string, unknown>[], filename)}
-                className="text-[10px] px-1.5 py-0.5 rounded hover:bg-surface-100 dark:hover:bg-dark-surface-100 text-slate-500 dark:text-slate-400 flex items-center gap-0.5"
+                className="text-[10px] px-1.5 py-0.5 rounded-sm hover:bg-surface-100 dark:hover:bg-dark-surface-100 text-slate-500 dark:text-slate-400 flex items-center gap-0.5"
                 title={t('common.export_excel')}
               >
                 <Download className="w-3 h-3" /> Excel
@@ -627,7 +627,7 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
               <button
                 onClick={() => goTo(safeePage - 1)}
                 disabled={safeePage === 0}
-                className="p-0.5 rounded hover:bg-surface-100 dark:hover:bg-dark-surface-100 disabled:opacity-30"
+                className="p-0.5 rounded-sm hover:bg-surface-100 dark:hover:bg-dark-surface-100 disabled:opacity-30"
               >
                 <ChevronLeft className="w-4 h-4 text-slate-500" />
               </button>
@@ -637,7 +637,7 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
               <button
                 onClick={() => goTo(safeePage + 1)}
                 disabled={safeePage >= totalPages - 1}
-                className="p-0.5 rounded hover:bg-surface-100 dark:hover:bg-dark-surface-100 disabled:opacity-30"
+                className="p-0.5 rounded-sm hover:bg-surface-100 dark:hover:bg-dark-surface-100 disabled:opacity-30"
               >
                 <ChevronRight className="w-4 h-4 text-slate-500" />
               </button>

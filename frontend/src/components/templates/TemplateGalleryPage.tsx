@@ -195,12 +195,12 @@ export default function TemplateGalleryPage() {
       {categories.length > 0 && (
         <div className="flex items-center gap-2 mb-5 overflow-x-auto pb-1">
           <button onClick={() => setActiveCategory(undefined)}
-                  className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors flex-shrink-0 ${
+                  className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors shrink-0 ${
                     !activeCategory ? 'bg-brand-600 text-white' : 'bg-surface-100 dark:bg-dark-surface-100 text-slate-600 dark:text-slate-400 hover:bg-surface-200'
                   }`}>{t('templates.all_categories')}</button>
           {categories.map(cat => (
             <button key={cat} onClick={() => setActiveCategory(cat)}
-                    className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors flex-shrink-0 ${
+                    className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors shrink-0 ${
                       activeCategory === cat ? 'bg-brand-600 text-white' : 'bg-surface-100 dark:bg-dark-surface-100 text-slate-600 dark:text-slate-400 hover:bg-surface-200'
                     }`}>
               <Tag className="w-3 h-3 inline mr-1" />{cat}
@@ -218,7 +218,7 @@ export default function TemplateGalleryPage() {
           {templates.map(tmpl => (
             <div key={tmpl.id} className="card overflow-hidden hover:shadow-md transition-shadow">
               {/* Preview area */}
-              <div className="h-32 bg-gradient-to-br from-brand-50 to-violet-50 dark:from-brand-900/20 dark:to-violet-900/20 flex items-center justify-center">
+              <div className="h-32 bg-linear-to-br from-brand-50 to-violet-50 dark:from-brand-900/20 dark:to-violet-900/20 flex items-center justify-center">
                 {tmpl.thumbnailUrl
                   ? <img src={tmpl.thumbnailUrl} alt={tmpl.name} className="w-full h-full object-cover" />
                   : <LayoutTemplate className="w-12 h-12 text-brand-300 dark:text-brand-700" />
@@ -230,7 +230,7 @@ export default function TemplateGalleryPage() {
                 {tmpl.description && <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">{tmpl.description}</p>}
                 <div className="flex items-center gap-3 mt-3 text-xs text-slate-400">
                   <span>{tmpl.widgetCount} widgets</span>
-                  {tmpl.category && <span className="px-1.5 py-0.5 rounded bg-surface-100 dark:bg-dark-surface-100">{tmpl.category}</span>}
+                  {tmpl.category && <span className="px-1.5 py-0.5 rounded-sm bg-surface-100 dark:bg-dark-surface-100">{tmpl.category}</span>}
                 </div>
                 <div className="flex gap-2 mt-3">
                   <button onClick={() => handleUseTemplate(tmpl)} className="btn-primary text-xs flex-1">
@@ -319,7 +319,7 @@ export default function TemplateGalleryPage() {
               <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input type="checkbox" checked={importAsTemplate && !replacing} disabled={replacing}
                        onChange={e => setImportAsTemplate(e.target.checked)}
-                       className="w-4 h-4 rounded border-surface-300" />
+                       className="w-4 h-4 rounded-sm border-surface-300" />
                 {t('templates.import_as_template')}
               </label>
               <div>

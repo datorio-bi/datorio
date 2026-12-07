@@ -367,7 +367,7 @@ export default function KpiCard({ data, title, chartConfig }: Props) {
           </svg>
           {hoverPoint && (
             <div
-              className="absolute pointer-events-none -translate-x-1/2 bg-slate-800 text-white text-[10px] rounded px-1.5 py-0.5 whitespace-nowrap shadow"
+              className="absolute pointer-events-none -translate-x-1/2 bg-slate-800 text-white text-[10px] rounded-sm px-1.5 py-0.5 whitespace-nowrap shadow-sm"
               style={{
                 left: `${(hoverIdx! / (sparklinePoints.length - 1)) * 100}%`,
                 top: '-22px',

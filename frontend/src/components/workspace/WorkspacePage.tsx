@@ -149,7 +149,7 @@ export default function WorkspacePage() {
                   onDragEnd={() => { setDragItem(null); setDragOverFolder(null) }}
                   className="card p-3 flex items-center gap-3 hover:shadow-md transition-shadow cursor-grab active:cursor-grabbing"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center flex-shrink-0">
+                  <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center shrink-0">
                     <Icon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -184,18 +184,18 @@ export default function WorkspacePage() {
                   )}
                 >
                   <Link draggable={false} to={typeLink(item.objectType, item.objectId)} className="flex items-center gap-3 flex-1 min-w-0">
-                    <Icon className="w-4 h-4 text-slate-400 flex-shrink-0" />
+                    <Icon className="w-4 h-4 text-slate-400 shrink-0" />
                     <span className="text-sm text-slate-700 dark:text-slate-200 flex-1 truncate">{item.objectName}</span>
                     {item.isFavorite && <Star className="w-3.5 h-3.5 text-amber-400" fill="currentColor" />}
                     <span className="text-xs text-slate-400">{new Date(item.viewedAt).toLocaleDateString(formatLocale)}</span>
                     <span className="text-xs text-slate-300 dark:text-slate-600">{item.viewCount}×</span>
                   </Link>
                   {item.objectType === 'REPORT' && (
-                    <div className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
+                    <div className="opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
                       <MoveToFolderMenu
                         objectType={item.objectType}
                         objectId={item.objectId}
-                        className="p-1 rounded text-slate-400 hover:text-brand-500"
+                        className="p-1 rounded-sm text-slate-400 hover:text-brand-500"
                         onMoved={() => { if (openFolder) loadFolder(openFolder); load() }}
                       />
                     </div>
@@ -251,7 +251,7 @@ export default function WorkspacePage() {
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 min-w-0">
-                  <FolderOpen className="w-5 h-5 flex-shrink-0"
+                  <FolderOpen className="w-5 h-5 shrink-0"
                     style={{ color: folder.color || undefined }} />
                   <span className="text-sm font-medium text-slate-700 dark:text-slate-200 truncate">
                     {folder.name}
@@ -259,7 +259,7 @@ export default function WorkspacePage() {
                 </div>
                 <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                   <button onClick={e => { e.stopPropagation(); deleteFolder(folder.id) }}
-                    className="p-1 rounded text-slate-400 hover:text-red-500">
+                    className="p-1 rounded-sm text-slate-400 hover:text-red-500">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -298,7 +298,7 @@ export default function WorkspacePage() {
                       <button
                         onClick={() => removeFromFolder(item.objectType, item.objectId)}
                         title={t('workspace.remove_from_folder')}
-                        className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded text-slate-400 hover:text-red-500 flex-shrink-0"
+                        className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-sm text-slate-400 hover:text-red-500 shrink-0"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>

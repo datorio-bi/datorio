@@ -176,7 +176,7 @@ export default function KpiConfigOptions({ cc, update, availableCols }: {
                       type="color"
                       value={cc.sparklineColor as string || '#3b82f6'}
                       onChange={e => update({ chartConfig: { ...cc, sparklineColor: e.target.value } })}
-                      className="w-5 h-5 border-0 rounded cursor-pointer bg-transparent"
+                      className="w-5 h-5 border-0 rounded-sm cursor-pointer bg-transparent"
                     />
                     <input
                       type="text"

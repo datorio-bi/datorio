@@ -102,7 +102,7 @@ export default function SharedWithMePage() {
                 to={path}
                 className="card p-4 flex items-center gap-4 hover:shadow-md transition-shadow"
               >
-                <div className="w-10 h-10 rounded-lg bg-brand-50 dark:bg-brand-900/20 flex items-center justify-center flex-shrink-0">
+                <div className="w-10 h-10 rounded-lg bg-brand-50 dark:bg-brand-900/20 flex items-center justify-center shrink-0">
                   <Icon className="w-5 h-5 text-brand-600 dark:text-brand-400" />
                 </div>
 
@@ -116,7 +116,7 @@ export default function SharedWithMePage() {
                 </div>
 
                 <span className={clsx(
-                  'text-xs font-medium px-2 py-1 rounded',
+                  'text-xs font-medium px-2 py-1 rounded-sm',
                   accessColor[item.accessLevel] || accessColor.VIEW
                 )}>
                   {item.accessLevel}

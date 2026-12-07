@@ -38,7 +38,7 @@ export default function ComponentPalette({ containerWidgetIds }: { containerWidg
             text-slate-700 dark:text-slate-300
             hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors text-left"
         >
-          <div className="w-8 h-8 rounded-lg bg-surface-100 dark:bg-dark-surface-100 flex items-center justify-center flex-shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-surface-100 dark:bg-dark-surface-100 flex items-center justify-center shrink-0">
             <Icon className="w-4 h-4 text-brand-600 dark:text-brand-400" />
           </div>
           <div>

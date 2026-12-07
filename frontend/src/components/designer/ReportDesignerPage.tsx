@@ -441,7 +441,7 @@ export default function ReportDesignerPage() {
   return (
     <div className="h-full flex flex-col -m-6">
       {/* Toolbar */}
-      <div className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-dark-surface-50 border-b border-surface-200 dark:border-dark-surface-100 flex-shrink-0">
+      <div className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-dark-surface-50 border-b border-surface-200 dark:border-dark-surface-100 shrink-0">
         <button onClick={() => navigate('/reports')} className="btn-ghost p-2" title={t('common.back')}>
           <ArrowLeft className="w-4 h-4" />
         </button>
@@ -449,7 +449,7 @@ export default function ReportDesignerPage() {
         <input
           value={reportName}
           onChange={e => { nameEditedRef.current = true; setReportMeta(e.target.value, reportDescription) }}
-          className="text-lg font-bold bg-transparent border-none outline-none text-slate-800 dark:text-white min-w-0 flex-1"
+          className="text-lg font-bold bg-transparent border-none outline-hidden text-slate-800 dark:text-white min-w-0 flex-1"
           placeholder={t('designer.report_name_placeholder')}
         />
 
@@ -497,7 +497,7 @@ export default function ReportDesignerPage() {
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Left: Settings panel (resizable) */}
         {!previewMode && showSettings && (
-          <div className="flex-shrink-0 flex" style={{ width: `${settingsPanelWidth}px` }}>
+          <div className="shrink-0 flex" style={{ width: `${settingsPanelWidth}px` }}>
           <div className="flex-1 overflow-y-auto border-r border-surface-200 dark:border-dark-surface-100 bg-surface-50 dark:bg-dark-surface-100/40 p-3 space-y-4 min-w-0">
             <div className="card p-3">
               <div className="space-y-3">
@@ -562,7 +562,7 @@ export default function ReportDesignerPage() {
           </div>
           {/* Drag handle on right edge */}
           <div
-            className="w-1 cursor-col-resize hover:bg-brand-300 dark:hover:bg-brand-700 active:bg-brand-400 transition-colors flex-shrink-0"
+            className="w-1 cursor-col-resize hover:bg-brand-300 dark:hover:bg-brand-700 active:bg-brand-400 transition-colors shrink-0"
             onMouseDown={(e) => {
               e.preventDefault()
               const startX = e.clientX
@@ -583,7 +583,7 @@ export default function ReportDesignerPage() {
 
         {/* Left: Component Palette */}
         {!previewMode && (
-          <div className="w-52 flex-shrink-0 p-3 overflow-y-auto border-r border-surface-200 dark:border-dark-surface-100 bg-surface-50 dark:bg-dark-surface-100/30">
+          <div className="w-52 shrink-0 p-3 overflow-y-auto border-r border-surface-200 dark:border-dark-surface-100 bg-surface-50 dark:bg-dark-surface-100/30">
             <ComponentPalette containerWidgetIds={new Set(containers.flatMap(c => c.tabGroups.flat()))} />
           </div>
         )}
@@ -598,7 +598,7 @@ export default function ReportDesignerPage() {
           <>
             {/* Collapsed: thin strip with expand button */}
             {rightPanelCollapsed ? (
-              <div className="w-8 flex-shrink-0 flex flex-col items-center border-l border-surface-200 dark:border-dark-surface-100 bg-surface-50 dark:bg-dark-surface-100/30">
+              <div className="w-8 shrink-0 flex flex-col items-center border-l border-surface-200 dark:border-dark-surface-100 bg-surface-50 dark:bg-dark-surface-100/30">
                 <button
                   onClick={() => setRightPanelCollapsed(false)}
                   className="p-1.5 mt-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
@@ -608,10 +608,10 @@ export default function ReportDesignerPage() {
                 </button>
               </div>
             ) : (
-              <div className="flex-shrink-0 flex" style={{ width: `${rightPanelWidth}px` }}>
+              <div className="shrink-0 flex" style={{ width: `${rightPanelWidth}px` }}>
                 {/* Drag-resize handle on left edge */}
                 <div
-                  className="w-1 cursor-col-resize hover:bg-brand-300 dark:hover:bg-brand-700 active:bg-brand-400 transition-colors flex-shrink-0"
+                  className="w-1 cursor-col-resize hover:bg-brand-300 dark:hover:bg-brand-700 active:bg-brand-400 transition-colors shrink-0"
                   onMouseDown={(e) => {
                     e.preventDefault()
                     const startX = e.clientX
@@ -630,10 +630,10 @@ export default function ReportDesignerPage() {
                 />
                 <div className="flex-1 flex flex-col border-l border-surface-200 dark:border-dark-surface-100 bg-surface-50 dark:bg-dark-surface-100/30 min-w-0">
                   {/* Panel tabs + collapse button */}
-                  <div className="flex border-b border-surface-200 dark:border-dark-surface-100 flex-shrink-0">
+                  <div className="flex border-b border-surface-200 dark:border-dark-surface-100 shrink-0">
                     <button
                       onClick={() => setRightPanelCollapsed(true)}
-                      className="px-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 flex-shrink-0"
+                      className="px-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
                       title={t('designer.collapse_panel')}
                     >
                       <PanelRightClose className="w-3.5 h-3.5" />

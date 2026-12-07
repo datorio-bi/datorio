@@ -30,7 +30,7 @@ export default function GlobalSearchBar() {
   const inputRef = useRef<HTMLInputElement>(null)
   const dropRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>()
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   // Debounced search
   const doSearch = useCallback((q: string) => {
@@ -111,13 +111,13 @@ export default function GlobalSearchBar() {
             border border-surface-200 dark:border-dark-surface-100
             text-slate-700 dark:text-slate-200
             placeholder-slate-400
-            focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500
+            focus:outline-hidden focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500
             transition-all"
         />
         {query && (
           <button
             onClick={() => { setQuery(''); setResults([]); setOpen(false) }}
-            className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-600"
+            className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-sm text-slate-400 hover:text-slate-600"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -145,7 +145,7 @@ export default function GlobalSearchBar() {
                         : 'hover:bg-surface-50 dark:hover:bg-dark-surface-100'
                     )}
                   >
-                    <Icon className="w-4 h-4 text-slate-400 flex-shrink-0" />
+                    <Icon className="w-4 h-4 text-slate-400 shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-slate-700 dark:text-slate-200 truncate">
                         {r.name}
@@ -154,11 +154,11 @@ export default function GlobalSearchBar() {
                         <p className="text-xs text-slate-400 truncate">{r.description}</p>
                       )}
                     </div>
-                    <span className="text-[10px] font-medium text-slate-400 uppercase flex-shrink-0">
+                    <span className="text-[10px] font-medium text-slate-400 uppercase shrink-0">
                       {r.objectType}
                     </span>
                     {r.tags.length > 0 && (
-                      <div className="flex gap-1 flex-shrink-0">
+                      <div className="flex gap-1 shrink-0">
                         {r.tags.slice(0, 2).map(tg => (
                           <span key={tg.tagId}
                             className="text-[10px] px-1.5 py-0.5 rounded-full"

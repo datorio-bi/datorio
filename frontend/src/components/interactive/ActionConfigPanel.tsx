@@ -144,7 +144,7 @@ export default function ActionConfigPanel({ reportId, widgets, defaultSourceWidg
             key={type}
             onClick={() => setForm(f => ({ ...f, actionType: type }))}
             className={clsx(
-              'flex items-center gap-2 p-2 rounded border text-xs',
+              'flex items-center gap-2 p-2 rounded-sm border text-xs',
               form.actionType === type
                 ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20'
                 : 'border-surface-200 dark:border-dark-surface-100'
@@ -162,7 +162,7 @@ export default function ActionConfigPanel({ reportId, widgets, defaultSourceWidg
             key={trigger}
             onClick={() => setForm(f => ({ ...f, triggerType: trigger }))}
             className={clsx(
-              'px-3 py-1 rounded text-xs border',
+              'px-3 py-1 rounded-sm text-xs border',
               form.triggerType === trigger
                 ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20 text-brand-600'
                 : 'border-surface-200 dark:border-dark-surface-100 text-slate-500'
@@ -204,12 +204,12 @@ export default function ActionConfigPanel({ reportId, widgets, defaultSourceWidg
           ) : (
             <div className="space-y-1">
               <div className="text-[10px] text-slate-400">{t('interactive.action.target_widgets')}</div>
-              <div className="max-h-32 overflow-y-auto border border-slate-200 rounded p-1 space-y-0.5">
+              <div className="max-h-32 overflow-y-auto border border-slate-200 rounded-sm p-1 space-y-0.5">
                 {widgets.filter(w => w.id !== form.sourceWidgetId).sort((a, b) => (a.title || '').localeCompare(b.title || '')).map(w => {
                   const selected = (form.targetWidgetIds || '').split(',').map(s => s.trim()).filter(Boolean)
                   const isChecked = selected.includes(String(w.id))
                   return (
-                    <label key={w.id} className="flex items-center gap-1.5 text-xs cursor-pointer hover:bg-slate-50 rounded px-1 py-0.5">
+                    <label key={w.id} className="flex items-center gap-1.5 text-xs cursor-pointer hover:bg-slate-50 rounded-sm px-1 py-0.5">
                       <input
                         type="checkbox"
                         checked={isChecked}
@@ -346,7 +346,7 @@ export default function ActionConfigPanel({ reportId, widgets, defaultSourceWidg
         return (
           <div key={action.id} className="space-y-2">
             <div className="flex items-center gap-2 p-2 bg-surface-50 dark:bg-dark-surface-100 rounded-lg text-xs">
-              <Icon className="w-4 h-4 text-brand-500 flex-shrink-0" />
+              <Icon className="w-4 h-4 text-brand-500 shrink-0" />
               <div className="flex-1 min-w-0">
                 <div className="font-medium text-slate-700 dark:text-slate-300 truncate">{action.name}</div>
                 <div className="text-slate-400">
@@ -363,7 +363,7 @@ export default function ActionConfigPanel({ reportId, widgets, defaultSourceWidg
                 </div>
               </div>
               <span className={clsx(
-                'text-[10px] px-1.5 py-0.5 rounded font-medium',
+                'text-[10px] px-1.5 py-0.5 rounded-sm font-medium',
                 action.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
               )}>
                 {action.actionType}

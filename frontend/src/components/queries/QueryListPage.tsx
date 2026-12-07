@@ -170,7 +170,7 @@ export default function QueryListPage() {
               setDsId(Number(e.target.value))
               setLoadedQuery(null)
             }}
-            className="input w-48 flex-shrink-0"
+            className="input w-48 shrink-0"
           >
             {datasources.map(ds => <option key={ds.id} value={ds.id}>{ds.name}</option>)}
           </select>
@@ -179,7 +179,7 @@ export default function QueryListPage() {
             rows={3} className="input font-mono text-sm flex-1" placeholder="SELECT ..."
             onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleExecute() }}
           />
-          <div className="flex flex-col gap-2 flex-shrink-0">
+          <div className="flex flex-col gap-2 shrink-0">
             <button onClick={handleExecute} disabled={executing || !dsId} className="btn-primary">
               <Play className="w-4 h-4" /> {executing ? t('queries.running') : t('queries.run')}
             </button>
@@ -302,7 +302,7 @@ export default function QueryListPage() {
               <TableWidget data={{ columns: result.columns.map(c => c.name), rows: pagedRows, rowCount: result.rowCount, executionMs: result.executionTimeMs }} />
             </div>
             {totalPages > 1 && (
-              <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-700 mt-2 flex-shrink-0">
+              <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-700 mt-2 shrink-0">
                 <span className="text-xs text-slate-400">
                   {t('queries.showing_rows', {
                     from: resultPage * PAGE_SIZE + 1,
@@ -314,7 +314,7 @@ export default function QueryListPage() {
                   <button
                     onClick={() => setResultPage(p => Math.max(0, p - 1))}
                     disabled={resultPage === 0}
-                    className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30"
+                    className="p-1 rounded-sm hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30"
                   >
                     <ChevronLeft className="w-4 h-4 text-slate-500" />
                   </button>
@@ -324,7 +324,7 @@ export default function QueryListPage() {
                   <button
                     onClick={() => setResultPage(p => Math.min(totalPages - 1, p + 1))}
                     disabled={resultPage >= totalPages - 1}
-                    className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30"
+                    className="p-1 rounded-sm hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30"
                   >
                     <ChevronRight className="w-4 h-4 text-slate-500" />
                   </button>
@@ -344,7 +344,7 @@ export default function QueryListPage() {
           {queries.map(q => (
             <div key={q.id} className="card px-4 py-3 flex items-center justify-between">
               <div className="flex items-center gap-3 min-w-0 flex-1">
-                <button onClick={() => handleToggleFavorite(q.id)} className="flex-shrink-0">
+                <button onClick={() => handleToggleFavorite(q.id)} className="shrink-0">
                   <Star className={`w-4 h-4 ${q.isFavorite ? 'text-amber-500 fill-amber-500' : 'text-slate-300 hover:text-amber-400'}`} />
                 </button>
                 <div className="min-w-0 flex-1 cursor-pointer" onClick={() => handleLoadSaved(q)}>
@@ -352,7 +352,7 @@ export default function QueryListPage() {
                   <p className="text-xs text-slate-400">{q.datasourceName} · {q.queryMode} · {t('queries.runs', { count: q.executionCount })}</p>
                 </div>
               </div>
-              <div className="flex items-center gap-1 flex-shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button onClick={() => handleExecuteSaved(q.id)} disabled={executing} className="btn-secondary text-xs">
                   <Play className="w-3.5 h-3.5" /> {t('queries.run')}
                 </button>

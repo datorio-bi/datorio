@@ -54,7 +54,7 @@ export default function ScheduleListPage() {
               <div className="min-w-0">
                 <p className="font-medium text-slate-800 dark:text-white">{s.reportName || `Report #${s.reportId}`}</p>
                 <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  <code className="bg-surface-100 dark:bg-dark-surface-100 px-1.5 py-0.5 rounded">{s.cronExpression}</code>
+                  <code className="bg-surface-100 dark:bg-dark-surface-100 px-1.5 py-0.5 rounded-sm">{s.cronExpression}</code>
                   <span>{s.outputFormat}</span>
                   {s.lastRunAt && <span>{t('schedules.last_run')} {new Date(s.lastRunAt).toLocaleString(formatLocale)}</span>}
                   {s.lastStatus && (

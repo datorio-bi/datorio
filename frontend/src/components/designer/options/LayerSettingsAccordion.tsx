@@ -100,7 +100,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                 onClick={() => toggleLayerExpand(layer.id)}
                 className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1.5 text-left"
               >
-                <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: layer.color || '#5470c6' }} />
+                <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: layer.color || '#5470c6' }} />
                 <span className="text-xs flex-1 truncate text-slate-700 dark:text-slate-300">{layer.label || layer.name}</span>
                 <span className="text-[10px] text-slate-400">{layer.chartType} / {layer.axis}</span>
                 <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${expanded ? 'rotate-180' : ''}`} />
@@ -108,7 +108,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
               <button
                 type="button"
                 onClick={() => handleDeleteLayer(layer)}
-                className="px-1.5 py-1.5 text-slate-400 hover:text-red-500 flex-shrink-0"
+                className="px-1.5 py-1.5 text-slate-400 hover:text-red-500 shrink-0"
                 title={t('designer.layer_remove')}
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -121,7 +121,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
 
                 {/* Data binding: value + category column (lets a 1:1 copy be repointed) */}
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 flex-shrink-0">{t('designer.layer_value')}</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 shrink-0">{t('designer.layer_value')}</span>
                   <select value={layer.valueField || ''}
                     onChange={e => patchLayer(layer, { valueField: e.target.value || undefined })}
                     className="input text-xs flex-1">
@@ -130,7 +130,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                   </select>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 flex-shrink-0">{t('designer.category_field')}</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 shrink-0">{t('designer.category_field')}</span>
                   <select value={layer.categoryField || ''}
                     onChange={e => patchLayer(layer, { categoryField: e.target.value || undefined })}
                     className="input text-xs flex-1">
@@ -141,19 +141,19 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
 
                 {/* Color */}
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 flex-shrink-0">{t('designer.series_color')}</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 shrink-0">{t('designer.series_color')}</span>
                   <input type="color" value={layer.color || '#5470c6'}
                     onChange={e => patchLayer(layer, { color: e.target.value })}
-                    className="w-6 h-6 border-0 rounded cursor-pointer bg-transparent" />
+                    className="w-6 h-6 border-0 rounded-sm cursor-pointer bg-transparent" />
                   <input type="text" value={layer.color || ''}
                     onChange={e => { if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(e.target.value)) patchLayer(layer, { color: e.target.value.toLowerCase() }) }}
                     placeholder="#hex" maxLength={7}
-                    className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50" />
+                    className="w-16 font-mono text-[10px] px-1 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50" />
                 </div>
 
                 {/* Chart type */}
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 flex-shrink-0">{t('designer.chart_type')}</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 shrink-0">{t('designer.chart_type')}</span>
                   <select value={layer.chartType}
                     onChange={e => patchLayer(layer, { chartType: e.target.value })}
                     className="input text-xs flex-1">
@@ -165,7 +165,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
 
                 {/* Axis */}
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 flex-shrink-0">{t('designer.y_axis')}</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 shrink-0">{t('designer.y_axis')}</span>
                   <select value={layer.axis}
                     onChange={e => patchLayer(layer, { axis: e.target.value })}
                     className="input text-xs flex-1">
@@ -176,7 +176,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
 
                 {/* Opacity */}
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 flex-shrink-0">{t('designer.opacity')}</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 w-24 shrink-0">{t('designer.opacity')}</span>
                   <input type="range" min={0} max={1} step={0.05}
                     value={layer.opacity ?? 1}
                     onChange={e => patchLayer(layer, { opacity: Number(e.target.value) })}
@@ -187,12 +187,12 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                 {/* Smoothing (line/area only) */}
                 {(layer.chartType === 'line' || layer.chartType === 'area') && (
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-500 dark:text-slate-400 w-24 flex-shrink-0">{t('designer.smooth')}</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 w-24 shrink-0">{t('designer.smooth')}</span>
                     <label className="flex items-center gap-1.5 cursor-pointer">
                       <input type="checkbox"
                         checked={sc.smooth !== false}
                         onChange={e => patchSeriesConfig(layer, { smooth: e.target.checked })}
-                        className="rounded border-slate-300" />
+                        className="rounded-sm border-slate-300" />
                       <span className="text-xs text-slate-600 dark:text-slate-300">{t('designer.enabled')}</span>
                     </label>
                   </div>
@@ -222,7 +222,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                       </select>
                     )}
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] text-slate-400 flex-shrink-0">{t('designer.y_axis_min')}</span>
+                      <span className="text-[10px] text-slate-400 shrink-0">{t('designer.y_axis_min')}</span>
                       <select value={axMin}
                         onChange={e => setAxisVal(layer.axis, 'Min', e.target.value)}
                         className="input text-xs flex-1">
@@ -231,7 +231,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                       </select>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] text-slate-400 flex-shrink-0">{t('designer.y_axis_decimals')}</span>
+                      <span className="text-[10px] text-slate-400 shrink-0">{t('designer.y_axis_decimals')}</span>
                       <NumericInput value={axDec} onChange={v => setAxisVal(layer.axis, 'Decimals', v)}
                         className="input text-xs flex-1" placeholder="0" />
                     </div>
@@ -244,7 +244,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                   <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer mb-1.5">
                     <input type="checkbox" checked={labelShow}
                       onChange={e => patchSeriesConfig(layer, { label: { ...(sc.label as object || {}), show: e.target.checked } })}
-                      className="rounded border-slate-300" />
+                      className="rounded-sm border-slate-300" />
                     {t('designer.show_data_labels')}
                   </label>
                   {labelShow && (
@@ -290,14 +290,14 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                         <input type="checkbox"
                           checked={(sc.dataLabelBoxed as boolean) || false}
                           onChange={e => patchSeriesConfig(layer, { dataLabelBoxed: e.target.checked })}
-                          className="rounded border-slate-300" />
+                          className="rounded-sm border-slate-300" />
                         {t('designer.data_label_boxed')}
                       </label>
                       <label className="flex items-center gap-1.5 text-xs cursor-pointer">
                         <input type="checkbox"
                           checked={(sc.dataLabelThousandsSep as boolean | undefined) !== false}
                           onChange={e => patchSeriesConfig(layer, { dataLabelThousandsSep: e.target.checked })}
-                          className="rounded border-slate-300" />
+                          className="rounded-sm border-slate-300" />
                         {t('designer.data_label_thousands_sep')}
                       </label>
                       {labelPos !== 'inline' && (
@@ -305,7 +305,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                           <input type="checkbox"
                             checked={(sc.dataLabelSpread as boolean) || false}
                             onChange={e => patchSeriesConfig(layer, { dataLabelSpread: e.target.checked })}
-                            className="rounded border-slate-300" />
+                            className="rounded-sm border-slate-300" />
                           {t('designer.data_label_spread')}
                         </label>
                       )}
@@ -337,7 +337,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                     <input type="checkbox"
                       checked={!!sc.markMinMax}
                       onChange={e => patchSeriesConfig(layer, { markMinMax: e.target.checked ? true : undefined })}
-                      className="rounded border-slate-300" />
+                      className="rounded-sm border-slate-300" />
                     {t('designer.chart_mark_minmax')}
                   </label>
                   <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
@@ -351,7 +351,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                           : current.filter(n => n !== seriesName)
                         update({ chartConfig: { ...cc, regressionFields: next.length ? next : undefined } })
                       }}
-                      className="rounded border-slate-300" />
+                      className="rounded-sm border-slate-300" />
                     {t('designer.regression_lines')}
                   </label>
                 </div>
@@ -367,14 +367,14 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                       <p className="text-[10px] text-slate-400 uppercase tracking-wide mb-1.5">{t('designer.chart_threshold_lines')}</p>
                       <div className="space-y-1">
                         {thr.map((ln, i) => (
-                          <div key={i} className="space-y-1 border border-surface-200 dark:border-dark-surface-100 rounded p-1.5">
+                          <div key={i} className="space-y-1 border border-surface-200 dark:border-dark-surface-100 rounded-sm p-1.5">
                             <div className="flex items-center gap-1.5">
                               <NumericInput value={ln.value} onChange={v => updThr(i, { value: v ?? 0 })}
-                                className="w-20 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50"
+                                className="w-20 text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50"
                                 placeholder={t('designer.chart_threshold_value')} />
                               <input type="color" value={ln.color || '#94a3b8'}
                                 onChange={e => updThr(i, { color: e.target.value })}
-                                className="w-5 h-5 border-0 rounded cursor-pointer bg-transparent" />
+                                className="w-5 h-5 border-0 rounded-sm cursor-pointer bg-transparent" />
                               <select value={ln.style || 'dashed'} onChange={e => updThr(i, { style: e.target.value })}
                                 className="input text-xs flex-1 py-0.5">
                                 <option value="solid">{t('designer.chart_threshold_style.solid')}</option>
@@ -387,7 +387,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
                             <input type="text" value={ln.label || ''}
                               onChange={e => updThr(i, { label: e.target.value || undefined })}
                               placeholder={t('designer.chart_threshold_label')}
-                              className="w-full text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded bg-white dark:bg-dark-surface-50" />
+                              className="w-full text-xs px-1.5 py-0.5 border border-surface-200 dark:border-dark-surface-100 rounded-sm bg-white dark:bg-dark-surface-50" />
                           </div>
                         ))}
                         <button onClick={() => setThr([...thr, { value: 0, color: '#94a3b8', style: 'dashed' }])}
@@ -410,7 +410,7 @@ export default function LayerSettingsAccordion({ widget, cc, update, availableCo
         <select
           value=""
           onChange={e => { handleAddLayer(e.target.value); e.target.value = '' }}
-          className="input text-xs w-full mt-1"
+          className="input text-xs w-full"
         >
           <option value="">+ {t('designer.layer_add')}</option>
           {addableCols.map(c => <option key={c} value={c}>{c}</option>)}
