@@ -23,6 +23,7 @@ import {
   buildPieData,
   buildPieLabelFormatter,
   buildAutoYAxisMin,
+  buildZeroYAxisMin,
   type PieLabelContent,
 } from '@/components/charts/chartFeatures'
 import { formatLocale } from '@/utils/formatLocale'
@@ -733,11 +734,11 @@ export default function MultiLayerChart({
     // Build yAxis
     const yAxis: any[] = [yAxisMin === 'auto'
       ? { type: 'value', min: buildAutoYAxisMin() }
-      : { type: 'value', min: 0 }]
+      : { type: 'value', min: buildZeroYAxisMin() }]
     if (hasRightAxis) {
       const rightAxis: any = yAxisMinRight === 'auto'
         ? { type: 'value', position: 'right', splitLine: { show: false }, min: buildAutoYAxisMin() }
-        : { type: 'value', position: 'right', splitLine: { show: false }, min: 0 }
+        : { type: 'value', position: 'right', splitLine: { show: false }, min: buildZeroYAxisMin() }
       if (valueFormatterRight) rightAxis.axisLabel = { formatter: valueFormatterRight }
       yAxis.push(rightAxis)
     }
