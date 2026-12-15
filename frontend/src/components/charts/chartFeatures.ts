@@ -335,8 +335,11 @@ export function buildCenterLabelGraphic(
 // that sits on a step boundary (0.6 with step 0.1) no longer hugs the axis
 // line, while a tight series (164 671..167 000, step 10 000) still floors to
 // 160 000 instead of dropping a whole extra step.
+// Data below zero: null leaves the minimum to ECharts, which goes below zero;
+// a minimum of 0 would hide the negative values.
 export function buildAutoYAxisMin() {
-  return (value: { min: number; max: number }): number => {
+  return (value: { min: number; max: number }): number | null => {
+    if (value.min < 0) return null
     if (value.max <= 0) return 0
     const step = Math.pow(10, Math.floor(Math.log10(value.max)) - 1)
     const range = value.max - value.min
@@ -346,6 +349,12 @@ export function buildAutoYAxisMin() {
     const m = Number((Math.floor(padded / step) * step).toFixed(Math.max(0, -Math.floor(Math.log10(step)))))
     return m < 0 ? 0 : m
   }
+}
+
+// Returns an ECharts `min` callback for the "zero" Y-axis mode: the axis starts at 0,
+// or, when the data go below zero, at the minimum ECharts picks for them.
+export function buildZeroYAxisMin() {
+  return (value: { min: number; max: number }): number | null => (value.min < 0 ? null : 0)
 }
 
 export function buildPieRadius(donut: boolean): string | [string, string] {
