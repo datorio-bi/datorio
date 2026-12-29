@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactECharts from 'echarts-for-react'
+import { ChartNoAxesColumn } from 'lucide-react'
 import type { WidgetData, ChartLayerItem } from '@/types'
 import { useThemeStore } from '@/store/themeStore'
 import LayerTogglePanel from '@/components/interactive/LayerTogglePanel'
 import { mergeAnnotationsIntoOption } from '@/components/charts/buildAnnotationOptions'
 import { buildRichTooltip } from '@/components/charts/buildRichTooltip'
 import type { AnnotationItem, TooltipConfigItem } from '@/api/visualization'
-import { isCustomChartType, buildCustomChart } from '@/components/charts/chartTypeBuilders'
+import { DARK_SPLIT_LINE, isCustomChartType, buildCustomChart } from '@/components/charts/chartTypeBuilders'
 import { useTranslation } from 'react-i18next'
 import { createCollisionFreeLayout, createInlineLabelLayout } from '@/components/charts/labelLayout'
 import type { LabelPlacement } from '@/components/charts/labelLayout'
@@ -22,13 +23,18 @@ import {
   buildPieRadius,
   buildPieData,
   buildPieLabelFormatter,
+  rowOption,
+  highlightItems,
   buildAutoYAxisMin,
   buildZeroYAxisMin,
+  SERIES_PALETTE,
   type PieLabelContent,
 } from '@/components/charts/chartFeatures'
 import { formatLocale } from '@/utils/formatLocale'
+import { escapeHtml, safeOption } from '@/utils/sanitizeHtml'
+import { toNumber } from '@/utils/toFiniteNumber'
 
-function buildLegendOption(seriesCount: number, legendPosition: string, selectorLabels?: { all: string; inv: string }) {
+function buildLegendOption(seriesCount: number, legendPosition: string, selectorLabels?: { all: string; inv: string }, isDark = false) {
   // Show the legend for any non-empty chart unless the user explicitly chose
   // "hidden" in the dropdown. Previously single-series charts had their
   // legend silently suppressed which surprised users in designer preview;
@@ -41,7 +47,7 @@ function buildLegendOption(seriesCount: number, legendPosition: string, selector
   const compact = {
     type: 'scroll' as const,
     selector,
-    selectorLabel: { fontSize: 10, borderRadius: 2, padding: [2, 6] },
+    selectorLabel: { fontSize: 10, borderRadius: 2, padding: [2, 6], ...(isDark ? { color: '#94a3b8', borderColor: '#64748b' } : {}) },
     itemWidth: 12,
     itemHeight: 7,
     itemGap: 6,
@@ -60,8 +66,7 @@ function buildLegendOption(seriesCount: number, legendPosition: string, selector
   return { ...compact, bottom: 0, left: 'center' as const }
 }
 
-// Series colours of the app, those of ECharts 5; the ECharts 6 theme brings another palette
-const SERIES_PALETTE = ['#5470c6', '#91cc75', '#fac858', '#ee6666', '#73c0de', '#3ba272', '#fc8452', '#9a60b4', '#ea7ccc']
+const DEFAULT_LABEL_FONT_SIZE = 10
 
 function wrapLegendText(value: string, lineLen: number, maxLines: number): string {
   const text = String(value ?? '').trim()
@@ -109,7 +114,8 @@ function estimateDataLabelTopPadding(
   totalRows: number,
   seriesCount: number,
   mode: string,
-  count: number
+  count: number,
+  extraFontSize: number,
 ): number {
   if (!showDataLabels || !hasAxis || totalRows <= 0 || seriesCount <= 0) return 0
   const visiblePerSeries =
@@ -118,7 +124,7 @@ function estimateDataLabelTopPadding(
         : Math.min(Math.max(1, count || 1), totalRows)
   const totalVisible = Math.max(1, visiblePerSeries * seriesCount)
   const rows = Math.ceil(totalVisible / 4)
-  const top = 18 + rows * 18
+  const top = 18 + rows * (18 + extraFontSize)
   return Math.max(20, Math.min(220, top))
 }
 
@@ -143,6 +149,9 @@ function ensureXAxisLabelsVisible(option: any) {
   }
   return option
 }
+
+// ECharts itself always writes 210,000; the other numbers of the report follow the number format of the reader
+const plainAxisLabel = (v: number) => v.toLocaleString(formatLocale, { maximumFractionDigits: 10 })
 
 function formatLabelValue(v: unknown, decimals: number, thousandsSep: boolean): string {
   const num = Number(v)
@@ -202,16 +211,16 @@ function buildLabelVisibility(
   }
 }
 
-function calcLinearRegression(values: number[]): number[] {
-  const n = values.length
-  if (n <= 1) return [...values]
+// The line through the known values, drawn over all positions
+function calcLinearRegression(values: (number | null)[]): number[] {
+  const known = values.flatMap((y, x) => y === null ? [] : [[x, y]])
+  const n = known.length
+  if (n <= 1) return known.map(([, y]) => y)
   let sumX = 0
   let sumY = 0
   let sumXY = 0
   let sumXX = 0
-  for (let i = 0; i < n; i++) {
-    const x = i
-    const y = Number(values[i] ?? 0)
+  for (const [x, y] of known) {
     sumX += x
     sumY += y
     sumXY += x * y
@@ -230,6 +239,9 @@ interface Props {
   layers?: ChartLayerItem[]
   layerData?: Record<number, WidgetData>  // layerId → data
   onChartClick?: (data: Record<string, unknown>) => void
+  // The pointer is over an element of the chart; null when it left
+  onHover?: (data: Record<string, unknown> | null) => void
+  // The elements whose row has another value in this column fade
   highlightField?: string
   highlightValue?: unknown
   annotations?: AnnotationItem[]
@@ -237,6 +249,16 @@ interface Props {
   isDesigner?: boolean
 }
 
+
+/** What ECharts passes to a mouse handler */
+interface ChartEvent {
+  componentType?: string
+  name?: string
+  value?: unknown
+  seriesName?: string
+  dataIndex: number
+  data?: unknown
+}
 
 function parseConfig(raw?: string): Record<string, unknown> {
   if (!raw) return {}
@@ -272,12 +294,12 @@ interface DragState {
 
 export default function MultiLayerChart({
   data, chartConfig, title, layers = [], layerData = {},
-  onChartClick, highlightField, highlightValue,
+  onChartClick, onHover, highlightField, highlightValue,
   annotations, tooltipConfig, isDesigner = false
 }: Props) {
   const isDark = useThemeStore(s => s.isDark)
   const { t } = useTranslation()
-  const config = parseConfig(chartConfig)
+  const config = useMemo(() => parseConfig(chartConfig), [chartConfig])
   const chartRef = useRef<ReactECharts>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const getChartWidth = useCallback(() => chartRef.current?.getEchartsInstance()?.getWidth() ?? 0, [])
@@ -289,11 +311,7 @@ export default function MultiLayerChart({
   const [dragging, setDragging] = useState<{ containerX: number; containerY: number } | null>(null)
 
   // Local visibility state (overrides layer.isVisible for toggling without API call)
-  const [visibilityMap, setVisibilityMap] = useState<Record<number, boolean>>(() => {
-    const map: Record<number, boolean> = {}
-    layers.forEach(l => { map[l.id] = l.isVisible })
-    return map
-  })
+  const [visibilityMap, setVisibilityMap] = useState<Record<number, boolean>>({})
 
   const handleToggle = useCallback((layerId: number, visible: boolean) => {
     setVisibilityMap(prev => ({ ...prev, [layerId]: visible }))
@@ -315,47 +333,41 @@ export default function MultiLayerChart({
   }, [data, layersWithVisibility])
 
   const option = useMemo(() => {
+    // Another version means that the labels are to be laid out again
+    void labelVersion
     const rawType = (config.type as string) || 'bar'
     const chartType = rawType === 'mixed' ? 'bar' : rawType
     const legendPosition = (config.legendPosition as string) || 'auto'
     // Custom chart types (radar, heatmap, treemap, funnel, gauge, sankey, etc.)
     if (isCustomChartType(chartType)) {
-      const custom = buildCustomChart(chartType, data, config as Record<string, any>)
+      const custom = buildCustomChart(chartType, data, config, { t, isDark })
       if (custom) {
-        const tooltipOpts = tooltipConfig
-          ? buildRichTooltip(tooltipConfig)
-          : (custom.tooltip ? { tooltip: custom.tooltip } : { tooltip: { trigger: 'item', confine: true } })
-        const legend = buildLegendOption(custom.series.length, legendPosition, { all: t('charts.legend_all', 'All'), inv: t('charts.legend_inv', 'Inv') })
+        const { legendNames = [], ...fragment } = custom
+        const onAxis = !!custom.xAxis && chartType !== 'heatmap'
+        const legendBase = legendNames.length > 0
+          ? buildLegendOption(legendNames.length, legendPosition, { all: t('charts.legend_all'), inv: t('charts.legend_inv') }, isDark)
+          : undefined
+        const legend = legendBase ? { ...legendBase, data: legendNames } : undefined
 
-        let result: any = {
+        const result: Record<string, unknown> = {
           color: SERIES_PALETTE,
-          ...tooltipOpts,
+          // The card gives the background, the dark theme of ECharts has a darker one
+          backgroundColor: 'transparent',
+          ...fragment,
+          tooltip: tooltipConfig
+            ? buildRichTooltip(tooltipConfig, onAxis ? 'axis' : 'item', data.rows).tooltip
+            : { confine: true, ...custom.tooltip },
           legend,
-          ...custom,
-          ...((config.option as object) || {}),
+          series: highlightItems(custom.series, highlightField, highlightValue),
+          ...safeOption(config.option),
         }
 
-        // The custom builders (horizontal_bar, stacked_bar, stacked_area)
-        // ship their own grid with a small bottom (5%). When a bottom
-        // legend is layered on top, the legend overlaps the axis labels.
-        // Override grid.bottom = legendHeight + 10 (axis labels stack on
-        // top of the legend; +10 covers tick marks + the axis label row
-        // without any wasted space). Skips pie/treemap/etc which have no
-        // grid.
-        const legendAtBottom = !!legend && (legendPosition === 'bottom' || legendPosition === 'auto')
-        if (legendAtBottom && result.grid && (custom.xAxis || custom.yAxis)) {
-          const legendH = estimateLegendHeight(
-            custom.series.map((s: { name?: unknown }) => String(s.name ?? '')),
-            legendPosition,
-          )
-          result.grid = { ...result.grid, bottom: legendH + 10 }
+        // The axis labels stack on top of a bottom legend
+        if (legend && result.grid && (legendPosition === 'bottom' || legendPosition === 'auto')) {
+          result.grid = { ...result.grid, bottom: estimateLegendHeight(legendNames, legendPosition, true) + 8 }
         }
 
-        if (annotations && annotations.length > 0) {
-          result = mergeAnnotationsIntoOption(result, annotations)
-        }
-
-        return result
+        return mergeAnnotationsIntoOption(result, annotations || [])
       }
     }
 
@@ -398,16 +410,16 @@ export default function MultiLayerChart({
     const dataLabelBoxed = !!config.dataLabelBoxed
     const dataLabelDecimals = config.dataLabelDecimals != null ? Number(config.dataLabelDecimals) : 1
     const dataLabelThousandsSep = config.dataLabelThousandsSep !== false
-    const dataLabelFontSize = Number.isFinite(Number(config.dataLabelFontSize))
-      ? Math.max(8, Math.min(48, Number(config.dataLabelFontSize)))
-      : 10
+    const dataLabelFontSize = Math.max(8, Math.min(48, toNumber(config.dataLabelFontSize) ?? DEFAULT_LABEL_FONT_SIZE))
     const nullHandling = (config.nullHandling as string) || 'zero'
     const regressionFields = Array.isArray(config.regressionFields) ? (config.regressionFields as string[]) : []
     const valueFormatter = buildValueFormatter(yAxisFormat, yAxisCurrency, yAxisDecimals)
-    const regressionLabel = t('charts.regression_short', 'Linear')
+    const regressionLabel = t('charts.regression_short')
     const palette = Array.isArray((config.option as Record<string, unknown> | undefined)?.color)
       ? ((config.option as Record<string, unknown>).color as string[])
       : SERIES_PALETTE
+
+    const minMaxLabels = { min: t('charts.min'), max: t('charts.max') }
 
     const labelBg = isDark ? 'rgba(30,30,46,0.85)' : 'rgba(255,255,255,0.85)'
 
@@ -487,7 +499,7 @@ export default function MultiLayerChart({
               const perItemColor = colorBy && colorMap ? colorMap[String(r[colorBy] ?? '')] : undefined
               const labelHidden = showDataLabels && !isLabelVisible(dataIndex)
               return {
-                ...r,
+                ...rowOption(r),
                 value: rawValue,
                 ...(perItemColor ? { itemStyle: { color: perItemColor } } : {}),
                 ...(labelHidden ? { label: { show: false }, labelLine: { show: false } } : {}),
@@ -501,7 +513,7 @@ export default function MultiLayerChart({
               label: {
                 show: true, position: 'top', distance: isInlineLabels ? 6 : 8,
                 rotate: dataLabelRotation || undefined,
-                fontSize: 10,
+                fontSize: dataLabelFontSize,
                 formatter: buildLabelFormatter(dataLabelMode, dataLabelCount, rows.length, colValues.map(v => v ?? 0), dataLabelDecimals, dataLabelThousandsSep, valueFormatter),
                 ...(dataLabelBoxed ? {
                   borderColor: seriesColor,
@@ -525,7 +537,7 @@ export default function MultiLayerChart({
           series.push({
             name: `${regressionLabel} (${col})`,
             type: 'line',
-            data: calcLinearRegression(rows.map(r => Number(r[col] ?? 0))),
+            data: calcLinearRegression(rows.map(r => toNumber(r[col]) ?? (nullHandling === 'gap' ? null : 0))),
             symbol: 'none',
             smooth: false,
             lineStyle: { type: 'dashed', width: 2, opacity: 0.95, color: seriesColor },
@@ -545,7 +557,7 @@ export default function MultiLayerChart({
         if (ml) series[0] = { ...series[0], ...ml }
         const mainCol = seriesCols[0]
         const lastCategory = rows.length > 0 ? String(rows[rows.length - 1][categoryCol] ?? '') : undefined
-        const mp = buildMarkPointPatch(config, chartType, rows, mainCol, lastCategory)
+        const mp = buildMarkPointPatch(config, chartType, rows, mainCol, lastCategory, minMaxLabels)
         if (mp) series[0] = { ...series[0], ...mp }
         applyBarConditionalColor(series, config, chartType, rows, seriesCols, nullHandling)
       }
@@ -556,11 +568,15 @@ export default function MultiLayerChart({
       layersWithVisibility.forEach((layer) => {
         if (!layer.isVisible) return
 
-        // Use layer-specific data if available, otherwise fall back to widget data
-        const lData = layerData[layer.id] || data
-        const lRows = lData.rows || []
-        // Layer rows are matched to the categories by position; layer.categoryField is not used
-        const valField = layer.valueField || (lData.columns?.[1])
+        // A series with its own query is joined to the rows of the chart by the category
+        const own = layerData[layer.id]
+        let lRows: Record<string, unknown>[] = rows
+        if (own) {
+          const key = layer.categoryField || own.columns[0]
+          const byCategory = new Map(own.rows.map(r => [String(r[key] ?? ''), r]))
+          lRows = categories.map(c => byCategory.get(c) ?? {})
+        }
+        const valField = layer.valueField || (own ?? data).columns?.[1]
 
         // Parse seriesConfig overrides
         const seriesOverrides: Record<string, any> = (layer.seriesConfig && typeof layer.seriesConfig === 'object')
@@ -617,8 +633,10 @@ export default function MultiLayerChart({
           data: lRows.map((r, dataIndex) => {
             const labelHidden = lblShow && !lIsLabelVisible(dataIndex)
             return {
-              ...r,
-              value: r[valField || ''] ?? 0,
+              ...rowOption(r),
+              // The columns of the chart's own row, its category first of all, name the point under the pointer
+              sourceRow: { ...r, ...rows[dataIndex] },
+              value: r[valField || ''] ?? (nullHandling === 'gap' ? '-' : 0),
               ...(labelHidden ? { label: { show: false }, labelLine: { show: false } } : {}),
             }
           }),
@@ -678,7 +696,7 @@ export default function MultiLayerChart({
         // Min/Max markers (per layer). ECharts markPoint type:'min'/'max' finds
         // the extremum of this series automatically.
         if (lblMarkMinMax) {
-          const mm = buildMarkMinMaxData({ markMinMax: lblMarkMinMax }, layer.chartType === 'area' ? 'line' : layer.chartType)
+          const mm = buildMarkMinMaxData({ markMinMax: lblMarkMinMax }, layer.chartType === 'area' ? 'line' : layer.chartType, minMaxLabels)
           if (mm.length > 0) {
             s.markPoint = { symbol: 'pin', symbolSize: 30, label: { fontSize: 10 }, data: mm }
           }
@@ -688,6 +706,7 @@ export default function MultiLayerChart({
         // on the layer's own axis (yAxisIndex), so no axis selector is needed.
         if (lblThresholds.length > 0) {
           s.markLine = {
+            animation: false,
             symbol: ['none', 'none'],
             silent: true,
             data: lblThresholds.map((thr: Record<string, unknown>) => ({
@@ -707,7 +726,7 @@ export default function MultiLayerChart({
         baseSeries.forEach((s: any) => {
           const seriesName = String(s.name || '')
           if (!regressionFields.includes(seriesName)) return
-          const vals = (s.data as any[]).map(v => Number(typeof v === 'object' ? v?.value : v) || 0)
+          const vals = (s.data as any[]).map(v => toNumber(typeof v === 'object' ? v?.value : v) ?? (nullHandling === 'gap' ? null : 0))
           series.push({
             name: `${regressionLabel} (${seriesName})`,
             type: 'line',
@@ -733,26 +752,18 @@ export default function MultiLayerChart({
 
     // Build yAxis
     const yAxis: any[] = [yAxisMin === 'auto'
-      ? { type: 'value', min: buildAutoYAxisMin() }
-      : { type: 'value', min: buildZeroYAxisMin() }]
+      ? { type: 'value', min: buildAutoYAxisMin(), ...(isDark ? DARK_SPLIT_LINE : {}) }
+      : { type: 'value', min: buildZeroYAxisMin(), ...(isDark ? DARK_SPLIT_LINE : {}) }]
     if (hasRightAxis) {
       const rightAxis: any = yAxisMinRight === 'auto'
         ? { type: 'value', position: 'right', splitLine: { show: false }, min: buildAutoYAxisMin() }
         : { type: 'value', position: 'right', splitLine: { show: false }, min: buildZeroYAxisMin() }
-      if (valueFormatterRight) rightAxis.axisLabel = { formatter: valueFormatterRight }
+      rightAxis.axisLabel = { formatter: valueFormatterRight ?? plainAxisLabel }
       yAxis.push(rightAxis)
     }
 
-    // Highlight
-    let emphasisConfig: any = undefined
-    if (highlightField && highlightValue !== undefined) {
-      emphasisConfig = {
-        emphasis: { focus: 'series' },
-      }
-    }
-
     const isPie = chartType === 'pie' || layersWithVisibility.some(l => l.chartType === 'pie')
-    const legend = buildLegendOption(series.length, legendPosition, { all: t('charts.legend_all', 'All'), inv: t('charts.legend_inv', 'Inv') })
+    const legend = buildLegendOption(series.length, legendPosition, { all: t('charts.legend_all'), inv: t('charts.legend_inv') }, isDark)
     const showLegend = !!legend
     const legendIsTop = showLegend && legendPosition === 'top'
     const legendIsBottom = showLegend && (legendPosition === 'bottom' || legendPosition === 'auto')
@@ -798,16 +809,19 @@ export default function MultiLayerChart({
     const effLabelSeriesCount = hasLayers2
       ? Math.max(1, calloutLayers.length)
       : Math.max(1, series.filter(s => s?.type !== 'line' || !String(s?.name || '').startsWith(`${regressionLabel} (`)).length)
+    // The paddings below are chosen for the usual size of labels
+    const extraFontSize = hasLayers2 ? 0 : Math.max(0, dataLabelFontSize - DEFAULT_LABEL_FONT_SIZE)
     const dynamicLabelTopPad = estimateDataLabelTopPadding(
       effShowLabels,
       !isPie,
       rows.length,
       effLabelSeriesCount,
       effLabelMode,
-      effLabelCount
+      effLabelCount,
+      extraFontSize,
     )
     const fixedLabelTopPad = effShowLabels && !isPie ? 120 : 0
-    const inlineLabelTopPad = effShowLabels && !isPie ? 24 : 0
+    const inlineLabelTopPad = effShowLabels && !isPie ? 24 + extraFontSize : 0
     const labelTopPad = effInline ? inlineLabelTopPad
       : effTopSpacingFixed ? fixedLabelTopPad : dynamicLabelTopPad
     // buildLegendOption always emits a selector (Все/Инв buttons), so the legend
@@ -823,13 +837,11 @@ export default function MultiLayerChart({
       : 12
 
     const tooltipOpts = tooltipConfig
-      ? buildRichTooltip(tooltipConfig)
+      ? buildRichTooltip(tooltipConfig, isPie ? 'item' : 'axis', rows)
       : { tooltip: { trigger: isPie ? 'item' : 'axis', confine: true } }
 
     // Apply formatting to yAxis
-    if (valueFormatter) {
-      yAxis[0] = { ...yAxis[0], axisLabel: { formatter: valueFormatter } }
-    }
+    yAxis[0] = { ...yAxis[0], axisLabel: { formatter: valueFormatter ?? plainAxisLabel } }
 
     // Per-series tooltip formatting: series on the right axis use the right-axis
     // formatter (its own decimals), left-axis series use the left formatter.
@@ -847,6 +859,7 @@ export default function MultiLayerChart({
 
     let result = {
       color: palette,
+      backgroundColor: 'transparent',
       ...tooltipOpts,
       ...(!isPie ? {
         tooltip: {
@@ -856,8 +869,8 @@ export default function MultiLayerChart({
               const arr = Array.isArray(params) ? params : [params]
               if (arr.length === 0) return ''
               const head = (arr[0] as any).axisValueLabel ?? (arr[0] as any).name ?? ''
-              const rows = arr.map((p: any) => `${p.marker ?? ''}${p.seriesName}: <b>${tooltipSeriesValue(p)}</b>`)
-              return [head, ...rows].join('<br/>')
+              const rows = arr.map((p: any) => `${p.marker ?? ''}${escapeHtml(p.seriesName)}: <b>${escapeHtml(tooltipSeriesValue(p))}</b>`)
+              return [escapeHtml(head), ...rows].join('<br/>')
             },
           } : {
             valueFormatter: (v: unknown) => formatTooltipValue(v, valueFormatter, dataLabelDecimals, dataLabelThousandsSep),
@@ -898,7 +911,7 @@ export default function MultiLayerChart({
         }
         return { xAxis: categoryAxis, yAxis }
       })() : {}),
-      series,
+      series: highlightItems(series, highlightField, highlightValue),
       ...((() => {
         // Non-layers path: use chartConfig showDataLabels flag
         if (layersWithVisibility.length === 0 && showDataLabels && !isPie) {
@@ -931,8 +944,7 @@ export default function MultiLayerChart({
           ...(featureGraphics.center ? [featureGraphics.center] : []),
         ],
       } : {}),
-      ...(emphasisConfig || {}),
-      ...((config.option as object) || {}),
+      ...safeOption(config.option),
     }
 
     if (annotations && annotations.length > 0) {
@@ -940,7 +952,7 @@ export default function MultiLayerChart({
     }
 
     return ensureXAxisLabelsVisible(result)
-  }, [data, config, layersWithVisibility, layerData, highlightField, highlightValue, annotations, tooltipConfig, isDark, labelVersion])
+  }, [data, config, layersWithVisibility, layerData, highlightField, highlightValue, annotations, tooltipConfig, isDark, labelVersion, getChartWidth, t])
 
   // ── Drag handlers ─────────────────────────────────────────────────────────
 
@@ -1045,35 +1057,41 @@ export default function MultiLayerChart({
 
   // ── Chart click ───────────────────────────────────────────────────────────
 
-  const handleClick = useCallback((params: any) => {
-    if (!onChartClick) return
-    const payload: Record<string, unknown> = {
-      name: params.name,
-      value: params.value,
-      seriesName: params.seriesName,
-      dataIndex: params.dataIndex,
-    }
-    // Add all data columns from the clicked row
-    if (data.rows && params.dataIndex < data.rows.length) {
-      const row = data.rows[params.dataIndex]
-      for (const [k, v] of Object.entries(row)) {
-        payload[k] = v
-      }
-    }
-    onChartClick(payload)
-  }, [onChartClick, data])
+  const handlers = useRef({ onChartClick, onHover, rows: data.rows })
+  useEffect(() => { handlers.current = { onChartClick, onHover, rows: data.rows } })
 
-  const onEvents = useMemo(() => ({
-    click: handleClick,
-  }), [handleClick])
+  // A new object here makes the chart component build the chart anew, so the handlers are read from the ref
+  const onEvents = useMemo(() => {
+    const payloadOf = (params: ChartEvent): Record<string, unknown> | undefined => {
+      // Pins, threshold lines and annotations belong to no row
+      if (params.componentType && params.componentType !== 'series') return undefined
+      const row = (params.data as { sourceRow?: Record<string, unknown> } | undefined)?.sourceRow
+        ?? handlers.current.rows?.[params.dataIndex]
+      return { name: params.name, value: params.value, seriesName: params.seriesName, dataIndex: params.dataIndex, ...row }
+    }
+    return {
+      click: (params: ChartEvent) => {
+        const payload = payloadOf(params)
+        if (payload) handlers.current.onChartClick?.(payload)
+      },
+      mouseover: (params: ChartEvent) => {
+        const payload = handlers.current.onHover && payloadOf(params)
+        if (payload) handlers.current.onHover?.(payload)
+      },
+      globalout: () => handlers.current.onHover?.(null),
+      mouseout: () => handlers.current.onHover?.(null),
+    }
+  }, [])
+
+  const isEmpty = !data.rows?.length && !layers.some(l => layerData[l.id]?.rows?.length)
 
   return (
     <div className="h-full flex flex-col">
       {/* Header: title + layer toggles (designer only) */}
       <div className="flex items-start justify-between mb-1 px-1">
-        <div className="flex items-center gap-1 min-w-0">
+        <div className="flex items-center gap-1 min-w-0 pe-7">
           {title && (
-            <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 truncate">
+            <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 truncate" title={title}>
               {title}
             </h3>
           )}
@@ -1096,15 +1114,22 @@ export default function MultiLayerChart({
         onMouseMove={handleMouseMove}
         onDoubleClick={handleDoubleClick}
       >
-        <ReactECharts
-          ref={chartRef}
-          option={option}
-          notMerge={true}
-          theme={isDark ? 'dark' : undefined}
-          style={{ height: '100%', width: '100%' }}
-          opts={{ renderer: 'canvas' }}
-          onEvents={onEvents}
-        />
+        {isEmpty ? (
+          <div className="h-full flex flex-col items-center justify-center gap-2 text-sm text-slate-400 dark:text-slate-500">
+            <ChartNoAxesColumn className="w-8 h-8 opacity-50" aria-hidden="true" />
+            {t('common.no_data')}
+          </div>
+        ) : (
+          <ReactECharts
+            ref={chartRef}
+            option={option}
+            notMerge={true}
+            theme={isDark ? 'dark' : undefined}
+            style={{ height: '100%', width: '100%' }}
+            opts={{ renderer: 'canvas' }}
+            onEvents={onEvents}
+          />
+        )}
         {!!dragging && (
           <div
             style={{

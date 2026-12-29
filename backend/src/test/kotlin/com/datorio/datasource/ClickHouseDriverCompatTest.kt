@@ -41,6 +41,18 @@ class ClickHouseDriverCompatTest {
         assertEquals("[1, [4, 5]]", ConnectionManager.formatNested(arrayOf<Any?>(1, DriverArrayValue(listOf(4, 5)))))
     }
 
+    @Test
+    fun `a float is printed without the exponent`() {
+        assertEquals("10012792.059999999", ConnectionManager.plainNumber("1.0012792059999999E7"))
+        assertEquals("10000000", ConnectionManager.plainNumber("1.0E7"))
+        assertEquals("-0.00025", ConnectionManager.plainNumber("-2.5E-4"))
+        assertEquals("0.00001", ConnectionManager.plainNumber("1e-05"))
+        assertEquals("1000000000000000", ConnectionManager.plainNumber("1e+15"))
+        listOf("983129.21", "0.0", "-7", "1.7E308", "NaN", "Infinity", "[1.0E7, 2.0E7]").forEach {
+            assertEquals(it, ConnectionManager.plainNumber(it))
+        }
+    }
+
     class DriverArrayValue(private val items: List<Any?>) {
         @Suppress("unused")
         fun asList(): List<Any?> = items

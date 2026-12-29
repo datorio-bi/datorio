@@ -1,31 +1,37 @@
 package com.datorio.controller
 
 import com.datorio.model.dto.*
+import com.datorio.service.ReportAccess
 import com.datorio.service.VisualizationService
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
 import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.security.core.Authentication
 
 @RestController
 @RequestMapping("/visualization")
 class VisualizationController(
-    private val vizService: VisualizationService
+    private val vizService: VisualizationService,
+    private val reportAccess: ReportAccess
 ) {
 
     // ─── Annotations ───
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/annotations/widget/{widgetId}")
-    fun getAnnotations(@PathVariable widgetId: Long): ResponseEntity<List<AnnotationResponse>> =
-        ResponseEntity.ok(vizService.getAnnotations(widgetId))
+    fun getAnnotations(@PathVariable widgetId: Long, auth: Authentication): ResponseEntity<List<AnnotationResponse>> {
+        reportAccess.requireOpenWidget(widgetId, auth)
+        return ResponseEntity.ok(vizService.getAnnotations(widgetId))
+    }
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/annotations/widgets")
     fun getAnnotationsForWidgets(
-        @RequestParam widgetIds: List<Long>
+        @RequestParam widgetIds: List<Long>,
+        auth: Authentication
     ): ResponseEntity<Map<Long, List<AnnotationResponse>>> =
-        ResponseEntity.ok(vizService.getAnnotationsForWidgets(widgetIds))
+        ResponseEntity.ok(vizService.getAnnotationsForWidgets(reportAccess.openWidgets(widgetIds, auth)))
 
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
     @PostMapping("/annotations")
@@ -53,15 +59,18 @@ class VisualizationController(
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/tooltips/widget/{widgetId}")
-    fun getTooltip(@PathVariable widgetId: Long): ResponseEntity<TooltipConfigResponse> =
-        ResponseEntity.ok(vizService.getTooltipConfig(widgetId))
+    fun getTooltip(@PathVariable widgetId: Long, auth: Authentication): ResponseEntity<TooltipConfigResponse> {
+        reportAccess.requireOpenWidget(widgetId, auth)
+        return vizService.getTooltipConfig(widgetId)?.let { ResponseEntity.ok(it) } ?: ResponseEntity.noContent().build()
+    }
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/tooltips/widgets")
     fun getTooltips(
-        @RequestParam widgetIds: List<Long>
+        @RequestParam widgetIds: List<Long>,
+        auth: Authentication
     ): ResponseEntity<Map<Long, TooltipConfigResponse>> =
-        ResponseEntity.ok(vizService.getTooltipConfigs(widgetIds))
+        ResponseEntity.ok(vizService.getTooltipConfigs(reportAccess.openWidgets(widgetIds, auth)))
 
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
     @PostMapping("/tooltips")
@@ -81,8 +90,10 @@ class VisualizationController(
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/containers/{reportId}")
-    fun getContainers(@PathVariable reportId: Long): ResponseEntity<List<ContainerResponse>> =
-        ResponseEntity.ok(vizService.getContainers(reportId))
+    fun getContainers(@PathVariable reportId: Long, auth: Authentication): ResponseEntity<List<ContainerResponse>> {
+        reportAccess.requireOpen(reportId, auth)
+        return ResponseEntity.ok(vizService.getContainers(reportId))
+    }
 
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
     @PostMapping("/containers")

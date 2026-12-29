@@ -109,16 +109,21 @@ datorio:
     password: ${SMTP_PASSWORD:}
     from: ${EMAIL_FROM:noreply@datorio.local}
     use-tls: ${SMTP_USE_TLS:true}
+    max-size-mb: ${EMAIL_MAX_SIZE_MB:20}   # attachments of one message; a larger export goes out in several messages
+
+  # ── Time zone of the report schedules (a cron expression has none) ──
+  scheduling:
+    time-zone: ${SCHEDULE_TIME_ZONE:UTC}
 
   # ── Embedded reports: empty base URL = links relative to the current site ──
   embed:
     base-url: ${EMBED_BASE_URL:}
 
+  # ── Cache of the widget query results, off by default: a report may then show data up to the TTL old ──
   cache:
-      enabled: true
-      query-ttl-seconds: 300
-      query-max-size: 500
-      schema-ttl-seconds: 600
+    enabled: ${QUERY_CACHE_ENABLED:false}
+    query-ttl-seconds: ${QUERY_CACHE_TTL_SECONDS:300}
+    query-max-mb: 64
 
 # ── Actuator (health checks) ──
 management:

@@ -89,6 +89,8 @@ api.interceptors.response.use(
     const retry = !!original && attempt < RETRY_ATTEMPTS
       && (RETRY_METHODS.has(original.method ?? 'get') || original.retryable === true)
       && (error.response ? RETRY_STATUSES.has(status) : error.code === 'ERR_NETWORK')
+    // A request that the page itself cancelled is not a failure
+    if (axios.isCancel(error)) return Promise.reject(error)
     log.error(`API ${error.config?.method?.toUpperCase()} ${error.config?.url}`, { reqId: error.config?.headers?.['X-Request-Id'], status: error.response?.status, message: error.response?.data?.message || error.message, ...(retry ? { retry: attempt + 1 } : {}) })
     if (retry) {
       original._retryCount = attempt + 1

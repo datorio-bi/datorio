@@ -21,7 +21,8 @@ class ReportController(
     private val reportService: ReportService,
     private val renderService: ReportRenderService,
     private val userRepository: UserRepository,
-    private val objectPermissionService: ObjectPermissionService
+    private val reportAccess: ReportAccess,
+    private val interactiveService: InteractiveDashboardService
 ) {
 
     @PostMapping
@@ -39,13 +40,7 @@ class ReportController(
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     fun getReport(@PathVariable idOrSlug: String, auth: Authentication): ResponseEntity<ReportResponse> {
         val report = reportService.resolveReport(idOrSlug)
-        val canSeeAll = auth.authorities.any { it.authority in listOf("REPORT_EDIT", "SYSTEM_ADMIN") }
-        if (!canSeeAll) {
-            val userId = getUserId(auth)
-            if (!objectPermissionService.canAccess("REPORT", report.id, userId)) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
-            }
-        }
+        reportAccess.requireOpen(report.id, auth)
         return ResponseEntity.ok(reportService.getReport(report.id))
     }
 
@@ -58,7 +53,7 @@ class ReportController(
         @RequestParam(defaultValue = "20") size: Int,
         auth: Authentication
     ): ResponseEntity<Any> {
-        val canSeeAll = auth.authorities.any { it.authority in listOf("REPORT_EDIT", "SYSTEM_ADMIN") }
+        val canSeeAll = reportAccess.canOpenAll(auth)
         val (viewerUserId, viewerRoleIds) = if (canSeeAll) null to emptyList() else getUserContext(auth)
         val result = reportService.listReports(
             status = status,
@@ -83,7 +78,7 @@ class ReportController(
         @RequestParam(defaultValue = "20") size: Int,
         auth: Authentication
     ): ResponseEntity<Any> {
-        val canSeeAll = auth.authorities.any { it.authority in listOf("REPORT_EDIT", "SYSTEM_ADMIN") }
+        val canSeeAll = reportAccess.canOpenAll(auth)
         val (viewerUserId, viewerRoleIds) = if (canSeeAll) null to emptyList() else getUserContext(auth)
         val result = reportService.searchReports(
             term = q,
@@ -173,7 +168,7 @@ class ReportController(
     @GetMapping("/{id}/parameters")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     fun getParameters(@PathVariable id: Long, auth: Authentication): ResponseEntity<List<ReportParameterDto>> {
-        if (!canOpen(id, auth)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
+        reportAccess.requireOpen(id, auth)
         return ResponseEntity.ok(reportService.getParameters(id))
     }
 
@@ -192,7 +187,7 @@ class ReportController(
     @GetMapping("/{id}/widgets")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     fun getWidgets(@PathVariable id: Long, auth: Authentication): ResponseEntity<List<WidgetResponse>> {
-        if (!canOpen(id, auth)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
+        reportAccess.requireOpen(id, auth)
         return ResponseEntity.ok(reportService.getWidgets(id))
     }
 
@@ -243,10 +238,11 @@ class ReportController(
         @RequestBody(required = false) request: RenderReportRequest?,
         auth: Authentication
     ): ResponseEntity<RenderReportResponse> {
-        if (!canOpen(id, auth)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
-        return ResponseEntity.ok(
-            renderService.renderReport(id, request ?: RenderReportRequest(), getUsername(auth))
-        )
+        reportAccess.requireOpen(id, auth)
+        val render = request ?: RenderReportRequest()
+        return ResponseEntity.ok(renderService.renderReport(
+            id, render, getUsername(auth), useCache = !render.refresh, excludedWidgets = hiddenWidgets(id, auth)
+        ))
     }
 
     // ── Snapshots ──
@@ -261,8 +257,9 @@ class ReportController(
         val snapshot = renderService.renderAndSnapshot(
             reportId = id,
             params = request?.parameters ?: emptyMap(),
-            username = getUsername(auth)
-        )
+            username = getUsername(auth),
+            createdBy = getUserId(auth).takeIf { it > 0 }
+        ).snapshot
         return ResponseEntity.status(HttpStatus.CREATED).body(
             SnapshotResponse(
                 id = snapshot.id, reportId = snapshot.reportId,
@@ -282,14 +279,14 @@ class ReportController(
         @RequestParam(defaultValue = "20") size: Int,
         auth: Authentication
     ): ResponseEntity<List<SnapshotResponse>> {
-        if (!canOpen(id, auth)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
+        reportAccess.requireOpen(id, auth)
         return ResponseEntity.ok(renderService.listSnapshots(id, page, size))
     }
 
     @GetMapping("/{id}/snapshots/latest")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     fun getLatestSnapshot(@PathVariable id: Long, auth: Authentication): ResponseEntity<Any> {
-        if (!canOpen(id, auth)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
+        reportAccess.requireOpen(id, auth)
         val snapshot = renderService.getLatestSnapshot(id)
         return if (snapshot != null) ResponseEntity.ok(snapshot)
         else ResponseEntity.noContent().build()
@@ -297,11 +294,10 @@ class ReportController(
 
     // ── Helpers ──
 
-    /** Same rule as opening the report: editors and admins see every report, others the ones shared with them. */
-    private fun canOpen(reportId: Long, auth: Authentication): Boolean {
-        if (auth.authorities.any { it.authority in listOf("REPORT_EDIT", "SYSTEM_ADMIN") }) return true
-        return objectPermissionService.canAccess("REPORT", reportId, getUserId(auth))
-    }
+    // Editors see every widget, as in the report designer
+    private fun hiddenWidgets(reportId: Long, auth: Authentication): Set<Long> =
+        if (reportAccess.canOpenAll(auth)) emptySet()
+        else interactiveService.hiddenWidgets(reportId, auth.authorities.mapNotNull { it.authority?.removePrefix("ROLE_") }.toSet())
 
     private fun getUsername(auth: Authentication): String {
         return auth.name
@@ -329,7 +325,8 @@ class ReportController(
 @RestController
 @RequestMapping("/schedules")
 class ReportScheduleController(
-    private val scheduleService: ReportScheduleService
+    private val scheduleService: ReportScheduleService,
+    private val reportAccess: ReportAccess
 ) {
 
     @PostMapping
@@ -339,7 +336,7 @@ class ReportScheduleController(
         auth: Authentication
     ): ResponseEntity<ScheduleResponse> {
         return ResponseEntity.status(HttpStatus.CREATED)
-            .body(scheduleService.createSchedule(request, auth.name))
+            .body(scheduleService.createSchedule(request, auth.name, reportAccess.userId(auth).takeIf { it > 0 }))
     }
 
     @GetMapping("/{id}")
@@ -350,9 +347,13 @@ class ReportScheduleController(
 
     @GetMapping
     @PreAuthorize("hasAuthority('SCHEDULE_MANAGE')")
-    fun listActiveSchedules(): ResponseEntity<List<ScheduleResponse>> {
-        return ResponseEntity.ok(scheduleService.listActiveSchedules())
+    fun listSchedules(@RequestParam(defaultValue = "false") includePaused: Boolean): ResponseEntity<List<ScheduleResponse>> {
+        return ResponseEntity.ok(if (includePaused) scheduleService.listAllSchedules() else scheduleService.listActiveSchedules())
     }
+
+    @GetMapping("/preview")
+    @PreAuthorize("hasAuthority('SCHEDULE_MANAGE')")
+    fun previewCron(@RequestParam cron: String): SchedulePreview = scheduleService.preview(cron)
 
     @GetMapping("/report/{reportId}")
     @PreAuthorize("hasAuthority('SCHEDULE_MANAGE')")

@@ -1,8 +1,10 @@
 package com.datorio.service
 
+import com.datorio.config.AppMetrics
 import com.datorio.datasource.ConnectionManager
 import com.datorio.model.*
 import com.datorio.model.dto.*
+import com.datorio.query.ReadOnlySql
 import com.datorio.query.compiler.ParameterResolver
 import com.datorio.query.compiler.SqlCompiler
 import com.datorio.query.model.VisualQuery
@@ -10,8 +12,11 @@ import com.datorio.repository.*
 import tools.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.OffsetDateTime
 
 @Service
@@ -22,9 +27,14 @@ class SavedQueryService(
     private val dataSourceRepository: DataSourceRepository,
     private val userRepository: UserRepository,
     private val connectionManager: ConnectionManager,
-    private val objectMapper: ObjectMapper
+    private val objectMapper: ObjectMapper,
+    private val folderRepository: QueryFolderRepository,
+    private val cache: QueryCacheService,
+    private val metrics: AppMetrics,
+    txManager: PlatformTransactionManager
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val auditTx = TransactionTemplate(txManager)
 
     // ════════════════════════════════════════════
     //  CRUD
@@ -52,9 +62,8 @@ class SavedQueryService(
         val ds = dataSourceRepository.findById(request.datasourceId)
             .orElseThrow { NoSuchElementException("DataSource not found: ${request.datasourceId}") }
         val user = userRepository.findByUsername(username).orElse(null)
-        val folder = request.folderId?.let { fid ->
-            // Folder loading deferred to repository lookup
-            null // simplified for now; use QueryFolderRepository in production
+        val folder = request.folderId?.let { id ->
+            folderRepository.findById(id).orElseThrow { NoSuchElementException("Folder not found: $id") }
         }
 
         // Compile visual query if needed
@@ -76,6 +85,7 @@ class SavedQueryService(
             visualQuery = request.visualQuery?.let { objectMapper.convertValue(it, Map::class.java) as Map<String, Any> },
             compiledSql = compiledSql,
             parameters = request.parameters.map { objectMapper.convertValue(it, Map::class.java) as Map<String, Any> },
+            folder = folder,
             createdBy = user
         )
 
@@ -98,6 +108,10 @@ class SavedQueryService(
 
         request.name?.let { query.name = it }
         request.description?.let { query.description = it }
+        request.folderId?.let { folderId ->
+            query.folder = folderRepository.findById(folderId)
+                .orElseThrow { NoSuchElementException("Folder not found: $folderId") }
+        }
 
         if (request.queryMode != null || request.sqlText != null || request.visualQuery != null) {
             val mode = request.queryMode ?: query.queryMode
@@ -187,16 +201,19 @@ class SavedQueryService(
     //  Execution
     // ════════════════════════════════════════════
 
+    // The execute functions are not transactional on purpose: a query runs for up to minutes, and a transaction
+    // around it would hold a connection of the small metadata pool all that time
+
     /**
      * Execute a saved query by ID with optional parameter overrides.
      */
-    @Transactional
     fun executeSavedQuery(
         queryId: Long,
         parameters: Map<String, Any?> = emptyMap(),
         limit: Int = 1000,
         username: String,
-        ipAddress: String? = null
+        ipAddress: String? = null,
+        useCache: Boolean = false
     ): QueryResult {
         val query = getEntity(queryId)
         val ds = query.datasource
@@ -214,26 +231,19 @@ class SavedQueryService(
             savedQuery = query,
             parameters = parameters,
             limit = limit,
-            ipAddress = ipAddress
-        ).also {
-            // Update query stats
-            query.executionCount++
-            query.lastExecutedAt = OffsetDateTime.now()
-            val currentAvg = query.avgExecutionMs ?: 0L
-            query.avgExecutionMs = if (currentAvg == 0L) it.executionTimeMs
-                else (currentAvg + it.executionTimeMs) / 2
-            savedQueryRepository.save(query)
-        }
+            ipAddress = ipAddress,
+            useCache = useCache
+        )
     }
 
     /**
      * Execute an ad-hoc SQL query (not saved) with audit logging.
      */
-    @Transactional
     fun executeAdHocQuery(
         request: QueryExecuteRequest,
         username: String,
-        ipAddress: String? = null
+        ipAddress: String? = null,
+        useCache: Boolean = false
     ): QueryResult {
         val ds = dataSourceRepository.findById(request.datasourceId)
             .orElseThrow { NoSuchElementException("DataSource not found: ${request.datasourceId}") }
@@ -250,7 +260,8 @@ class SavedQueryService(
             savedQuery = null,
             parameters = request.parameters,
             limit = request.limit,
-            ipAddress = ipAddress
+            ipAddress = ipAddress,
+            useCache = useCache
         )
     }
 
@@ -278,7 +289,6 @@ class SavedQueryService(
     /**
      * Execute a visual query directly (compile + execute in one step).
      */
-    @Transactional
     fun executeVisualQuery(
         request: ExecuteVisualQueryRequest,
         username: String,
@@ -312,12 +322,16 @@ class SavedQueryService(
     // ════════════════════════════════════════════
 
     fun getExecutionHistory(filter: QueryExecutionFilter): PageResponse<QueryExecutionResponse> {
-        val from = filter.from?.let { OffsetDateTime.parse(it) }
-        val to = filter.to?.let { OffsetDateTime.parse(it) }
-
         val page = queryExecutionRepository.findFiltered(
             filter.userId, filter.datasourceId, filter.status,
-            from, to, PageRequest.of(filter.page, filter.size)
+            filter.from?.let { OffsetDateTime.parse(it) } ?: OLDEST,
+            filter.to?.let { OffsetDateTime.parse(it) } ?: OffsetDateTime.now().plusDays(1),
+            filter.minMs,
+            PageRequest.of(
+                filter.page.coerceAtLeast(0), filter.size.coerceIn(1, 200),
+                if (filter.slowestFirst) Sort.by(Sort.Order.desc("executionMs").nullsLast(), Sort.Order.desc("id"))
+                else Sort.by(Sort.Direction.DESC, "createdAt", "id")
+            )
         )
 
         return PageResponse(
@@ -328,6 +342,10 @@ class SavedQueryService(
             totalPages = page.totalPages
         )
     }
+
+    /** The whole text of an executed query: the list has only its beginning. */
+    fun getExecutionSql(id: Long): String =
+        queryExecutionRepository.findById(id).orElseThrow { NoSuchElementException("Query execution not found: $id") }.sqlText
 
     // ════════════════════════════════════════════
     //  Internal helpers
@@ -340,34 +358,35 @@ class SavedQueryService(
         savedQuery: SavedQuery?,
         parameters: Map<String, Any?>,
         limit: Int,
-        ipAddress: String?
+        ipAddress: String?,
+        useCache: Boolean = false
     ): QueryResult {
-        // Security: only SELECT/WITH allowed
-        // Strip leading single-line comments before checking query type
-        val normalized = sql.trim()
-            .lines()
-            .dropWhile { it.trimStart().startsWith("--") || it.isBlank() }
-            .joinToString("\n")
-            .trim()
-            .uppercase()
-        require(normalized.startsWith("SELECT") || normalized.startsWith("WITH")) {
-            "Only SELECT queries are allowed"
-        }
+        ReadOnlySql.requireReadOnly(sql)
 
         val start = System.currentTimeMillis()
+        if (useCache && cache.isEnabled()) {
+            val cached = cache.get(datasource.id, sql, limit)
+            metrics.cacheLookup(cached != null)
+            if (cached != null) {
+                logExecution(user, datasource, savedQuery, sql, parameters,
+                    ExecutionStatus.SUCCESS, cached.rowCount, 0, null, ipAddress, fromCache = true)
+                return cached
+            }
+        }
         return try {
             val result = connectionManager.executeQuery(datasource, sql, limit)
             val durationMs = System.currentTimeMillis() - start
+            metrics.queryExecuted(durationMs, true)
+            if (useCache) cache.put(datasource.id, sql, limit, result)
 
-            // Log success
             logExecution(user, datasource, savedQuery, sql, parameters,
                 ExecutionStatus.SUCCESS, result.rowCount, durationMs, null, ipAddress)
 
             result
         } catch (e: Exception) {
             val durationMs = System.currentTimeMillis() - start
+            metrics.queryExecuted(durationMs, false)
 
-            // Log error
             logExecution(user, datasource, savedQuery, sql, parameters,
                 ExecutionStatus.ERROR, null, durationMs, e.message, ipAddress)
 
@@ -379,10 +398,10 @@ class SavedQueryService(
         user: User?, datasource: DataSource, savedQuery: SavedQuery?,
         sql: String, parameters: Map<String, Any?>,
         status: ExecutionStatus, rowCount: Int?, executionMs: Long,
-        errorMessage: String?, ipAddress: String?
+        errorMessage: String?, ipAddress: String?, fromCache: Boolean = false
     ) {
         try {
-            val log = QueryExecution(
+            val entry = QueryExecution(
                 user = user,
                 datasource = datasource,
                 savedQuery = savedQuery,
@@ -394,9 +413,14 @@ class SavedQueryService(
                 errorMessage = errorMessage,
                 ipAddress = ipAddress
             )
-            queryExecutionRepository.save(log)
+            auditTx.executeWithoutResult {
+                queryExecutionRepository.save(entry)
+                if (savedQuery != null && status == ExecutionStatus.SUCCESS && !fromCache) {
+                    savedQueryRepository.addExecution(savedQuery.id, executionMs, OffsetDateTime.now())
+                }
+            }
         } catch (e: Exception) {
-            this.log.warn("Failed to save query execution log: ${e.message}")
+            log.warn("Failed to save query execution log: ${e.message}")
         }
     }
 
@@ -440,7 +464,7 @@ class SavedQueryService(
 
     private fun SavedQuery.toListItem() = SavedQueryListItem(
         id = id, name = name, description = description,
-        datasourceName = datasource.name, queryMode = queryMode,
+        datasourceId = datasource.id, datasourceName = datasource.name, queryMode = queryMode,
         isFavorite = isFavorite, executionCount = executionCount,
         lastExecutedAt = lastExecutedAt?.toString(),
         folderId = folder?.id, createdBy = createdBy?.username,
@@ -463,4 +487,8 @@ class SavedQueryService(
         status = status, rowCount = rowCount, executionMs = executionMs,
         errorMessage = errorMessage, createdAt = createdAt.toString()
     )
+
+    private companion object {
+        val OLDEST: OffsetDateTime = OffsetDateTime.parse("2000-01-01T00:00:00Z")
+    }
 }

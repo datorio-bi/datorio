@@ -46,11 +46,15 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       EMAIL_FROM: ${EMAIL_FROM:-noreply@datorio.local}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      EMAIL_MAX_SIZE_MB: ${EMAIL_MAX_SIZE_MB:-20}
+      SCHEDULE_TIME_ZONE: ${SCHEDULE_TIME_ZONE:-UTC}
       EMBED_BASE_URL: ${EMBED_BASE_URL:-}
       EXPORT_DIRECTORY: ${EXPORT_DIRECTORY:-/tmp/datorio-exports}
       REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-false}
       DATASOURCE_ENCRYPTION_KEY: ${DATASOURCE_ENCRYPTION_KEY:-}
       QUERY_TIMEOUT_SECONDS: ${QUERY_TIMEOUT_SECONDS:-120}
+      QUERY_CACHE_ENABLED: ${QUERY_CACHE_ENABLED:-false}
+      QUERY_CACHE_TTL_SECONDS: ${QUERY_CACHE_TTL_SECONDS:-300}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - export_data:/tmp/datorio-exports   # saved exports survive a container recreation

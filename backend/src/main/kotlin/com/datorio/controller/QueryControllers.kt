@@ -25,9 +25,10 @@ class SchemaController(
     @PreAuthorize("hasAuthority('DATASOURCE_VIEW')")
     fun getSchema(
         @PathVariable id: Long,
-        @RequestParam(defaultValue = "false") forceRefresh: Boolean
+        @RequestParam(defaultValue = "false") forceRefresh: Boolean,
+        @RequestParam(defaultValue = "false") allSchemas: Boolean
     ): ResponseEntity<SchemaInfoResponse> {
-        return ResponseEntity.ok(schemaService.getSchema(id, forceRefresh))
+        return ResponseEntity.ok(schemaService.getSchema(id, forceRefresh, allSchemas))
     }
 
     /** Get columns for a specific table */
@@ -239,6 +240,8 @@ class QueryAuditController(
         @RequestParam(required = false) status: String?,
         @RequestParam(required = false) from: String?,
         @RequestParam(required = false) to: String?,
+        @RequestParam(defaultValue = "0") minMs: Long,
+        @RequestParam(defaultValue = "false") slowestFirst: Boolean,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int
     ): ResponseEntity<PageResponse<QueryExecutionResponse>> {
@@ -246,9 +249,14 @@ class QueryAuditController(
             userId = userId,
             datasourceId = datasourceId,
             status = status?.let { com.datorio.model.ExecutionStatus.valueOf(it.uppercase()) },
-            from = from, to = to,
+            from = from, to = to, minMs = minMs, slowestFirst = slowestFirst,
             page = page, size = size
         )
         return ResponseEntity.ok(savedQueryService.getExecutionHistory(filter))
     }
+
+    @GetMapping("/{id}/sql")
+    @PreAuthorize("hasAuthority('SYSTEM_ADMIN') or hasRole('ADMIN')")
+    fun getExecutionSql(@PathVariable id: Long): Map<String, String> =
+        mapOf("sql" to savedQueryService.getExecutionSql(id))
 }

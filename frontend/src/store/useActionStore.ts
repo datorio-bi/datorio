@@ -1,15 +1,17 @@
 import { create } from 'zustand'
 import type { DashboardActionItem } from '@/types'
 import { log } from '@/utils/logger'
+import { safeUrl } from '@/utils/sanitizeHtml'
 
-/**
- * Active filters applied by cross-filter actions.
- * key = targetWidgetId, value = map of field→value filters
- */
+/** Active filter applied by an action to the rows of a target widget */
 export interface ActionFilter {
   sourceWidgetId: number
   field: string
   value: unknown
+  /** Belongs to an open drill: the "Back" button of the drill removes it */
+  drill?: boolean
+  /** Lasts while the pointer is over the element of the source widget */
+  hover?: boolean
 }
 
 export interface DrillReplaceEntry {
@@ -21,22 +23,29 @@ export interface DrillReplaceEntry {
   seriesName?: string
 }
 
-interface ActionState {
+interface ActionContext {
+  /** Widgets of the report: the targets of an action set for all of them ("*") */
+  widgetIds?: number[]
+  navigate?: (path: string) => void
+}
+
+interface ActionState extends ActionContext {
   actions: DashboardActionItem[]
-  activeFilters: Record<number, ActionFilter[]>  // targetWidgetId → filters
-  highlightedValues: Record<number, { field: string; value: unknown }>  // widgetId → highlight
+  activeFilters: Record<number, ActionFilter[]>  // targetWidgetId -> filters
+  highlights: Record<number, ActionFilter>       // targetWidgetId -> highlighted value
   drillReplaceStack: DrillReplaceEntry[]
 
-  setActions: (actions: DashboardActionItem[]) => void
+  setActions: (actions: DashboardActionItem[], context?: ActionContext) => void
 
-  // Called when user clicks/hovers on a chart element
-  triggerAction: (sourceWidgetId: number, triggerType: string, data: Record<string, unknown>) => void
+  /** A click on an element or a row (CLICK, also runs the SELECT actions) or the pointer over it (HOVER) */
+  triggerAction: (sourceWidgetId: number, triggerType: 'CLICK' | 'HOVER', data: Record<string, unknown>) => void
 
-  // Called when user clears selection
-  clearFiltersFromSource: (sourceWidgetId: number) => void
+  /** The pointer left the element of the source widget */
+  clearHover: (sourceWidgetId: number) => void
 
-  // Get active filters for a specific widget
-  getFiltersForWidget: (widgetId: number) => ActionFilter[]
+  /** Removes one filter or highlight set by a click from all widgets */
+  removeFilter: (filter: ActionFilter) => void
+  clearFilters: () => void
 
   // Undo a drill replace (back button)
   undoDrillReplace: (sourceWidgetId: number) => void
@@ -45,30 +54,46 @@ interface ActionState {
   reset: () => void
 }
 
+const sameField = (a: ActionFilter, b: ActionFilter) =>
+  a.sourceWidgetId === b.sourceWidgetId && a.field === b.field && !a.drill === !b.drill
+const sameFilter = (a: ActionFilter, b: ActionFilter) => sameField(a, b) && String(a.value) === String(b.value)
+
+/** The filters of all widgets without those that match; a widget left without filters has no entry */
+function dropFilters(filters: Record<number, ActionFilter[]>, matches: (f: ActionFilter) => boolean): Record<number, ActionFilter[]> {
+  return Object.fromEntries(Object.entries(filters)
+    .map(([id, list]) => [id, list.filter(f => !matches(f))] as const)
+    .filter(([, list]) => list.length > 0))
+}
+
+function dropHighlights(highlights: Record<number, ActionFilter>, matches: (f: ActionFilter) => boolean): Record<number, ActionFilter> {
+  return Object.fromEntries(Object.entries(highlights).filter(([, h]) => !matches(h)))
+}
+
 export const useActionStore = create<ActionState>((set, get) => ({
   actions: [],
   activeFilters: {},
-  highlightedValues: {},
+  highlights: {},
   drillReplaceStack: [],
 
-  setActions: (actions) => set({ actions }),
+  setActions: (actions, context) => set({ actions, ...context }),
 
   triggerAction: (sourceWidgetId, triggerType, data) => {
-    log.action('triggerAction', { sourceWidgetId, triggerType, dataKeys: Object.keys(data), name: data.name, seriesName: data.seriesName })
-    const { actions, activeFilters, highlightedValues } = get()
+    const hover = triggerType === 'HOVER'
+    const { actions, widgetIds = [], navigate } = get()
 
-    // Find matching actions
+    // Find matching actions; the pointer over an element must not open pages or replace widgets
     const matching = actions.filter(a =>
       a.isActive &&
       a.sourceWidgetId === sourceWidgetId &&
-      a.triggerType === triggerType
+      (hover
+        ? a.triggerType === 'HOVER' && (a.actionType === 'FILTER' || a.actionType === 'HIGHLIGHT')
+        : a.triggerType !== 'HOVER')
     )
-
     if (matching.length === 0) return
+    log.action('triggerAction', { sourceWidgetId, triggerType, dataKeys: Object.keys(data), name: data.name, seriesName: data.seriesName })
 
-    const newFilters = { ...activeFilters }
-    const newHighlights = { ...highlightedValues }
-    let newDrillStack: DrillReplaceEntry[] | null = null
+    let activeFilters = get().activeFilters
+    let highlights = get().highlights
 
     // Batch DRILL_REPLACE actions from the same trigger into ONE stack entry.
     // Each action may contribute either a parameter override (preferred) or a
@@ -81,107 +106,80 @@ export const useActionStore = create<ActionState>((set, get) => ({
     let hasDrillAction = false
 
     for (const action of matching) {
-      const targetIds = resolveTargetWidgets(action)
       const sourceValue = data[action.sourceField || '']
+      const hasValue = sourceValue !== undefined && sourceValue !== null
+      const filter: ActionFilter = {
+        sourceWidgetId,
+        field: action.targetField || action.sourceField || '',
+        value: sourceValue,
+        ...(hover ? { hover } : {}),
+      }
 
       switch (action.actionType) {
         case 'FILTER': {
+          const targetIds = resolveTargetWidgets(action, widgetIds)
+          // A second click on the same element takes the filter away
+          const applied = !hover && targetIds.some(id => activeFilters[id]?.some(f => sameFilter(f, filter)))
+          activeFilters = { ...activeFilters }
           for (const targetId of targetIds) {
-            const existing = newFilters[targetId] || []
-            // Remove old filter from same source+field, add new
-            const filtered = existing.filter(f =>
-              !(f.sourceWidgetId === sourceWidgetId && f.field === (action.targetField || action.sourceField || ''))
-            )
-            if (sourceValue !== undefined && sourceValue !== null) {
-              filtered.push({
-                sourceWidgetId,
-                field: action.targetField || action.sourceField || '',
-                value: sourceValue,
-              })
-            }
-            newFilters[targetId] = filtered
+            const kept = (activeFilters[targetId] || []).filter(f => !sameField(f, filter))
+            if (hasValue && !applied) kept.push(filter)
+            if (kept.length > 0) activeFilters[targetId] = kept
+            else delete activeFilters[targetId]
           }
           break
         }
 
         case 'HIGHLIGHT': {
+          const targetIds = resolveTargetWidgets(action, widgetIds)
+          const applied = !hover && targetIds.some(id => highlights[id] && sameFilter(highlights[id], filter))
+          highlights = { ...highlights }
           for (const targetId of targetIds) {
-            if (sourceValue !== undefined) {
-              newHighlights[targetId] = {
-                field: action.targetField || action.sourceField || '',
-                value: sourceValue,
-              }
-            }
+            if (hasValue && !applied) highlights[targetId] = filter
+            else delete highlights[targetId]
           }
           break
         }
 
         case 'NAVIGATE': {
           if (action.targetReportId) {
-            window.location.href = `/reports/${action.targetReportId}`
+            const params = mappedParams(action, data)
+            if (Object.keys(params).length === 0 && filter.field && hasValue) params[filter.field] = sourceValue
+            const query = new URLSearchParams(Object.entries(params).map(([name, value]) => [name, String(value)])).toString()
+            const path = `/reports/${action.targetReportId}${query ? `?${query}` : ''}`
+            if (navigate) navigate(path)
+            else window.location.href = path
           }
           break
         }
 
         case 'URL': {
-          if (action.urlTemplate) {
-            let url = action.urlTemplate
-            for (const [key, val] of Object.entries(data)) {
-              url = url.replace(`{${key}}`, encodeURIComponent(String(val)))
-            }
-            window.open(url, '_blank')
-          }
+          const url = safeUrl(fillTemplate(action.urlTemplate || '', data))
+          if (url) window.open(url, '_blank', 'noopener')
           break
         }
 
         case 'DRILL_REPLACE': {
           hasDrillAction = true
+          const targetIds = namedWidgets(action)
           targetIds.forEach(t => drillTargets.add(t))
           if (data.seriesName != null) drillSeries = String(data.seriesName)
-          if (sourceValue === undefined || sourceValue === null) break
+          if (!hasValue) break
 
-          const cfg = (action.config as Record<string, unknown> | undefined) ?? {}
-          const paramName = cfg.paramName as string | undefined
-          const split = cfg.split as { separator?: string; index?: number } | undefined
-          const paramMappings = cfg.paramMappings as Array<{
-            paramName: string
-            sourceField?: string
-            split?: { separator?: string; index?: number }
-          }> | undefined
-
-          const applyValue = (raw: unknown, splitCfg?: { separator?: string; index?: number }): unknown => {
-            if (!splitCfg || !splitCfg.separator || typeof raw !== 'string') return raw
-            const parts = raw.split(splitCfg.separator)
-            const idx = typeof splitCfg.index === 'number' ? splitCfg.index : 0
-            return parts[idx] ?? raw
-          }
-
-          if (Array.isArray(paramMappings) && paramMappings.length > 0) {
-            // Multi-param drill: one click sets several report parameters,
-            // each with its own source column and optional split.
-            for (const mapping of paramMappings) {
-              if (!mapping.paramName) continue
-              const srcField = mapping.sourceField || action.sourceField || ''
-              const raw = srcField ? data[srcField] : sourceValue
-              if (raw == null) continue
-              drillParamOverrides[mapping.paramName] = applyValue(raw, mapping.split)
-            }
-          } else if (typeof paramName === 'string' && paramName) {
-            // Single-param drill (optionally with split). Widget SQL re-runs with
-            // the new parameter in WHERE, so ClickHouse returns only matching rows.
-            drillParamOverrides[paramName] = applyValue(sourceValue, split)
+          const params = mappedParams(action, data)
+          if (hasParamConfig(action)) {
+            // The SQL of the target runs again with the values in its WHERE
+            Object.assign(drillParamOverrides, params)
           } else {
             // Legacy field-based drill: client-side filter on widget data.
-            const filterField = action.targetField || action.sourceField || ''
-            const filter: ActionFilter = { sourceWidgetId, field: filterField, value: sourceValue }
-            drillFilters.push(filter)
+            const drillFilter: ActionFilter = { ...filter, drill: true }
+            drillFilters.push(drillFilter)
+            activeFilters = { ...activeFilters }
             for (const targetId of targetIds) {
-              const existing = newFilters[targetId] || []
-              const filtered = existing.filter(f =>
-                !(f.sourceWidgetId === sourceWidgetId && f.field === filterField)
-              )
-              filtered.push(filter)
-              newFilters[targetId] = filtered
+              activeFilters[targetId] = [
+                ...(activeFilters[targetId] || []).filter(f => !sameField(f, drillFilter)),
+                drillFilter,
+              ]
             }
           }
           drillLabels.push(String(sourceValue))
@@ -191,67 +189,58 @@ export const useActionStore = create<ActionState>((set, get) => ({
     }
 
     // Combine all DRILL_REPLACE actions from this trigger into one stack entry
-    if (hasDrillAction && drillTargets.size > 0) {
-      const entry: DrillReplaceEntry = {
-        sourceWidgetId,
-        targetWidgetIds: [...drillTargets],
-        filters: drillFilters,
-        paramOverrides: drillParamOverrides,
-        label: drillLabels.join(' / '),
-        seriesName: drillSeries,
-      }
-      newDrillStack = [...get().drillReplaceStack, entry]
-    }
+    const entry: DrillReplaceEntry | null = hasDrillAction && drillTargets.size > 0 ? {
+      sourceWidgetId,
+      targetWidgetIds: [...drillTargets],
+      filters: drillFilters,
+      paramOverrides: drillParamOverrides,
+      label: drillLabels.join(' / '),
+      seriesName: drillSeries,
+    } : null
 
+    set(state => ({
+      activeFilters,
+      highlights,
+      ...(entry ? { drillReplaceStack: [...state.drillReplaceStack, entry] } : {}),
+    }))
+  },
+
+  clearHover: (sourceWidgetId) => {
+    const { activeFilters, highlights } = get()
+    const ofHover = (f: ActionFilter) => !!f.hover && f.sourceWidgetId === sourceWidgetId
+    const filtered = Object.values(activeFilters).some(list => list.some(ofHover))
+    const highlighted = Object.values(highlights).some(ofHover)
+    if (!filtered && !highlighted) return
     set({
-      activeFilters: newFilters,
-      highlightedValues: newHighlights,
-      ...(newDrillStack ? { drillReplaceStack: newDrillStack } : {}),
+      activeFilters: filtered ? dropFilters(activeFilters, ofHover) : activeFilters,
+      highlights: highlighted ? dropHighlights(highlights, ofHover) : highlights,
     })
   },
 
-  clearFiltersFromSource: (sourceWidgetId) => {
-    const { activeFilters, highlightedValues } = get()
-    const newFilters: Record<number, ActionFilter[]> = {}
+  removeFilter: (filter) => set(state => ({
+    activeFilters: dropFilters(state.activeFilters, f => sameFilter(f, filter)),
+    highlights: dropHighlights(state.highlights, f => sameFilter(f, filter)),
+  })),
 
-    for (const [widgetId, filters] of Object.entries(activeFilters)) {
-      const remaining = filters.filter(f => f.sourceWidgetId !== sourceWidgetId)
-      if (remaining.length > 0) {
-        newFilters[Number(widgetId)] = remaining
-      }
-    }
-
-    const newHighlights = { ...highlightedValues }
-    // Remove highlights that came from this source (simplified)
-    for (const key of Object.keys(newHighlights)) {
-      delete newHighlights[Number(key)]
-    }
-
-    set({ activeFilters: newFilters, highlightedValues: newHighlights })
-  },
-
-  getFiltersForWidget: (widgetId) => {
-    return get().activeFilters[widgetId] || []
-  },
+  clearFilters: () => set(state => ({
+    activeFilters: dropFilters(state.activeFilters, f => !f.drill),
+    highlights: {},
+  })),
 
   undoDrillReplace: (sourceWidgetId: number) => {
     log.action('undoDrillReplace', { sourceWidgetId })
     const { drillReplaceStack, activeFilters } = get()
     const idx = drillReplaceStack.findIndex(e => e.sourceWidgetId === sourceWidgetId)
     if (idx === -1) return
-    const entry = drillReplaceStack[idx]
-    // Remove filters that were applied by this drill
-    const newFilters = { ...activeFilters }
-    for (const targetId of entry.targetWidgetIds) {
-      const existing = newFilters[targetId] || []
-      newFilters[targetId] = existing.filter(f => f.sourceWidgetId !== sourceWidgetId)
-      if (newFilters[targetId].length === 0) delete newFilters[targetId]
-    }
-    const newStack = drillReplaceStack.filter((_, i) => i !== idx)
-    set({ drillReplaceStack: newStack, activeFilters: newFilters })
+    set({
+      drillReplaceStack: drillReplaceStack.filter((_, i) => i !== idx),
+      activeFilters: dropFilters(activeFilters, f => !!f.drill && f.sourceWidgetId === sourceWidgetId),
+    })
   },
 
-  reset: () => set({ activeFilters: {}, highlightedValues: {}, drillReplaceStack: [], actions: [] }),
+  reset: () => set({
+    actions: [], widgetIds: undefined, navigate: undefined, activeFilters: {}, highlights: {}, drillReplaceStack: [],
+  }),
 }))
 
 // Expose store on window for diagnostic console access:
@@ -261,27 +250,63 @@ if (typeof window !== 'undefined') {
   (window as unknown as Record<string, unknown>).__actionStore = useActionStore
 }
 
-function resolveTargetWidgets(action: DashboardActionItem): number[] {
-  const raw = action.targetWidgetIds
-  if (!raw || raw === '*') return [] // '*' handled at render level
-  return raw.split(',').map(s => s.trim()).filter(s => !s.startsWith('-')).map(Number).filter(n => !isNaN(n))
+const targetParts = (action: DashboardActionItem) =>
+  (action.targetWidgetIds || '').split(',').map(s => s.trim()).filter(Boolean)
+
+/** Targets listed by id */
+function namedWidgets(action: DashboardActionItem): number[] {
+  return targetParts(action).filter(s => s !== '*' && !s.startsWith('-')).map(Number).filter(n => !isNaN(n))
 }
 
-/**
- * Compute effective report parameters by applying drill-replace overrides
- * on top of the user's filter-panel values. Later entries override earlier.
- */
-export function mergeDrillParams(
-  basePrams: Record<string, unknown>,
-  drillStack: DrillReplaceEntry[],
-): Record<string, unknown> {
-  let result = { ...basePrams }
-  for (const entry of drillStack) {
-    if (entry.paramOverrides) {
-      result = { ...result, ...entry.paramOverrides }
-    }
+/** "2,3" are these widgets, "*" all except the source, "*,-4" all except the source and widget 4 */
+function resolveTargetWidgets(action: DashboardActionItem, widgetIds: number[]): number[] {
+  const parts = targetParts(action)
+  if (!parts.includes('*')) return namedWidgets(action)
+  const excluded = new Set(parts.filter(s => s.startsWith('-')).map(s => Number(s.slice(1))))
+  return widgetIds.filter(id => id !== action.sourceWidgetId && !excluded.has(id))
+}
+
+interface SplitConfig { separator?: string; index?: number }
+interface ParamConfig {
+  paramName?: string
+  split?: SplitConfig
+  paramMappings?: Array<{ paramName: string; sourceField?: string; split?: SplitConfig }>
+}
+
+const paramConfig = (action: DashboardActionItem) => (action.config ?? {}) as ParamConfig
+
+function hasParamConfig(action: DashboardActionItem): boolean {
+  const { paramName, paramMappings } = paramConfig(action)
+  return !!paramName || (Array.isArray(paramMappings) && paramMappings.length > 0)
+}
+
+function splitValue(raw: unknown, split?: SplitConfig): unknown {
+  if (!split?.separator || typeof raw !== 'string') return raw
+  return raw.split(split.separator)[typeof split.index === 'number' ? split.index : 0] ?? raw
+}
+
+/** Report parameters set by one click: config.paramMappings, each with its own column, or config.paramName */
+function mappedParams(action: DashboardActionItem, data: Record<string, unknown>): Record<string, unknown> {
+  const { paramName, split, paramMappings } = paramConfig(action)
+  const mappings = Array.isArray(paramMappings) && paramMappings.length > 0
+    ? paramMappings
+    : paramName ? [{ paramName, split, sourceField: undefined }] : []
+  const params: Record<string, unknown> = {}
+  for (const mapping of mappings) {
+    if (!mapping.paramName) continue
+    const raw = data[mapping.sourceField || action.sourceField || '']
+    if (raw != null) params[mapping.paramName] = splitValue(raw, mapping.split)
   }
-  return result
+  return params
+}
+
+/** {column} takes the value of the clicked row; one that starts the template holds the address itself, not a part of it */
+function fillTemplate(template: string, data: Record<string, unknown>): string {
+  return template.trim().replace(/\{([^{}]+)\}/g, (match, key: string, offset: number) => {
+    if (!(key in data)) return match
+    const value = String(data[key] ?? '')
+    return offset === 0 ? value : encodeURIComponent(value)
+  })
 }
 
 /**
@@ -299,17 +324,4 @@ export function drillParamsForTarget(
   if (!entry || seen.has(widgetId)) return { ...base }
   seen.add(widgetId)
   return { ...drillParamsForTarget(base, drillStack, entry.sourceWidgetId, seen), ...(entry.paramOverrides || {}) }
-}
-
-/**
- * Build WHERE-clause additions from active cross-filters.
- */
-export function buildFilterSql(filters: ActionFilter[]): string {
-  if (filters.length === 0) return ''
-  return filters.map(f => {
-    const val = f.value
-    if (typeof val === 'string') return `"${f.field}" = '${val.replace(/'/g, "''")}'`
-    if (typeof val === 'number') return `"${f.field}" = ${val}`
-    return ''
-  }).filter(Boolean).join(' AND ')
 }

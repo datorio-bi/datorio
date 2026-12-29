@@ -1,5 +1,6 @@
-import { Routes, Route } from 'react-router-dom'
-import { lazy, Suspense, useEffect } from 'react'
+import { Link, Routes, Route, useParams } from 'react-router-dom'
+import '@/components/common/navigationGuard'
+import { lazy, Suspense, useEffect, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '@/store/authStore'
 
@@ -8,6 +9,7 @@ import PermissionRoute from '@/components/auth/PermissionRoute'
 import LoginPage from '@/components/auth/LoginPage'
 import AppLayout from '@/components/layout/AppLayout'
 import LoadingSpinner from '@/components/common/LoadingSpinner'
+import ConfirmHost from '@/components/common/ConfirmHost'
 
 // Pages are separate files loaded on first visit, so the first load does not carry the whole application
 const ScheduleListPage = lazy(() => import('@/components/dashboard/ScheduleListPage'))
@@ -33,14 +35,25 @@ const ImportPage = lazy(() => import('@/components/imports/ImportPage'))
 function NotFoundPage() {
   const { t } = useTranslation()
   return (
-    <div className="min-h-screen flex items-center justify-center text-slate-500">
+    <div className="min-h-screen flex items-center justify-center bg-surface-50 dark:bg-dark-surface-0 text-slate-500 dark:text-slate-400">
       <div className="text-center">
         <h1 className="text-6xl font-bold mb-4">404</h1>
         <p>{t('common.not_found.message')}</p>
+        <Link to="/" className="btn-secondary mt-6">{t('nav.home')}</Link>
       </div>
     </div>
   )
 }
+
+// Another report starts from a clean state: parameters and loaded data of the previous one are not kept
+function ReportViewerRoute() {
+  const { id } = useParams()
+  return <ReportViewerPage key={id} />
+}
+
+const guarded = (permission: string | string[], page: ReactElement) => (
+  <PermissionRoute permission={permission}>{page}</PermissionRoute>
+)
 
 export default function App() {
   const checkAuth = useAuthStore(s => s.checkAuth)
@@ -48,61 +61,43 @@ export default function App() {
   useEffect(() => { checkAuth() }, [checkAuth])
 
   return (
-    <Suspense fallback={<LoadingSpinner className="min-h-screen" />}>
-      <Routes>
-        {/* Public */}
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/embed/:token" element={<EmbedViewerPage />} />
+    <>
+      <Suspense fallback={<LoadingSpinner className="min-h-screen" />}>
+        <Routes>
+          {/* Public */}
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/embed/:token" element={<EmbedViewerPage />} />
 
-        {/* Protected */}
-        <Route element={<ProtectedRoute />}>
-          <Route element={<AppLayout />}>
-            <Route path="/" element={<WorkspacePage />} />
-            <Route
-              path="/reports"
-              element={
-                <PermissionRoute permission="REPORT_VIEW">
-                  <ReportListPage />
-                </PermissionRoute>
-              }
-            />
-            <Route path="/reports/new" element={<ReportDesignerPage />} />
-            <Route path="/reports/:id/edit" element={<ReportDesignerPage />} />
-            <Route path="/reports/:id" element={<ReportViewerPage />} />
-            <Route path="/queries" element={<QueryListPage />} />
-            <Route
-              path="/datasources"
-              element={
-                <PermissionRoute permission="DATASOURCE_VIEW">
-                  <DataSourceListPage />
-                </PermissionRoute>
-              }
-            />
-            <Route path="/schedules" element={<ScheduleListPage />} />
-            <Route path="/alerts" element={<AlertsPage />} />
-            <Route path="/monitoring" element={<MonitoringPage />} />
-            <Route path="/scripts" element={<ScriptEditorPage />} />
-            <Route
-              path="/admin"
-              element={
-                <PermissionRoute permission="USER_MANAGE">
-                  <AdminPage />
-                </PermissionRoute>
-              }
-            />
-            <Route path="/profile/password" element={<ChangePassword />} />
-            <Route path="/shared" element={<SharedWithMePage />} />
-            <Route path="/models" element={<ModelListPage />} />
-            <Route path="/models/:id" element={<ModelEditorPage />} />
-            <Route path="/explore/:modelId" element={<ExplorePage />} />
-            <Route path="/templates" element={<TemplateGalleryPage />} />
-            <Route path="/import" element={<ImportPage />} />
+          {/* Protected */}
+          <Route element={<ProtectedRoute />}>
+            <Route element={<AppLayout />}>
+              <Route path="/" element={<WorkspacePage />} />
+              <Route path="/reports" element={guarded('REPORT_VIEW', <ReportListPage />)} />
+              <Route path="/reports/new" element={guarded(['REPORT_EDIT', 'REPORT_CREATE'], <ReportDesignerPage />)} />
+              <Route path="/reports/:id/edit" element={guarded(['REPORT_EDIT', 'REPORT_CREATE'], <ReportDesignerPage />)} />
+              <Route path="/reports/:id" element={<ReportViewerRoute />} />
+              <Route path="/queries" element={guarded('QUERY_EXECUTE', <QueryListPage />)} />
+              <Route path="/datasources" element={guarded('DATASOURCE_VIEW', <DataSourceListPage />)} />
+              <Route path="/schedules" element={guarded('SCHEDULE_MANAGE', <ScheduleListPage />)} />
+              <Route path="/alerts" element={guarded('REPORT_VIEW', <AlertsPage />)} />
+              <Route path="/monitoring" element={guarded('SYSTEM_ADMIN', <MonitoringPage />)} />
+              <Route path="/scripts" element={guarded('SCRIPT_MANAGE', <ScriptEditorPage />)} />
+              <Route path="/admin" element={guarded(['USER_MANAGE', 'SYSTEM_ADMIN'], <AdminPage />)} />
+              <Route path="/profile/password" element={<ChangePassword />} />
+              <Route path="/shared" element={<SharedWithMePage />} />
+              <Route path="/models" element={guarded('REPORT_VIEW', <ModelListPage />)} />
+              <Route path="/models/:id" element={guarded('REPORT_VIEW', <ModelEditorPage />)} />
+              <Route path="/explore/:modelId" element={guarded('QUERY_EXECUTE', <ExplorePage />)} />
+              <Route path="/templates" element={guarded('REPORT_VIEW', <TemplateGalleryPage />)} />
+              <Route path="/import" element={guarded(['IMPORT_UPLOAD', 'IMPORT_MANAGE'], <ImportPage />)} />
+            </Route>
           </Route>
-        </Route>
 
-        {/* 404 */}
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
-    </Suspense>
+          {/* 404 */}
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </Suspense>
+      <ConfirmHost />
+    </>
   )
 }

@@ -1,5 +1,5 @@
 import api from './client'
-import type { LoginRequest, AuthResponse } from '@/types'
+import type { LoginRequest, AuthResponse, User } from '@/types'
 
 export const authApi = {
   login: (data: LoginRequest) =>
@@ -9,7 +9,7 @@ export const authApi = {
     api.post<AuthResponse>('/auth/refresh', { refreshToken }).then(r => r.data),
 
   me: () =>
-    api.get('/auth/me').then(r => r.data),
+    api.get<User>('/auth/me').then(r => r.data),
 
   updateLanguage: (language: string) =>
     api.put('/profile/language', { language }).then(r => r.data),

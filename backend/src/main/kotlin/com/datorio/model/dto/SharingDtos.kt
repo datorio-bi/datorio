@@ -14,6 +14,18 @@ data class ShareRequest(
     val accessLevel: String = "VIEW"  // VIEW, EDIT, ADMIN
 )
 
+/** Whom an object can be shared with. */
+data class ShareCandidates(
+    val users: List<ShareCandidate>,
+    val roles: List<ShareCandidate>
+)
+
+data class ShareCandidate(
+    val id: Long,
+    val name: String,
+    val displayName: String? = null
+)
+
 data class RevokeShareRequest(
     val objectType: String,
     val objectId: Long,

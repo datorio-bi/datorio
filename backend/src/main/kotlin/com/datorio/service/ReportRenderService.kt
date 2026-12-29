@@ -1,18 +1,17 @@
 package com.datorio.service
 
+import com.datorio.config.AppMetrics
 import com.datorio.model.*
 import com.datorio.model.dto.*
 import com.datorio.repository.*
+import tools.jackson.core.JacksonException
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.module.kotlin.readValue
 import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
-import org.springframework.transaction.TransactionDefinition
-import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
-import java.time.LocalDate
 import java.time.Instant
 
 /**
@@ -28,40 +27,57 @@ import java.time.Instant
 class ReportRenderService(
     private val reportRepo: ReportRepository,
     private val widgetRepo: ReportWidgetRepository,
+    private val layerRepo: ChartLayerRepository,
     private val savedQueryService: SavedQueryService,
+    private val scriptService: ScriptService,
     private val snapshotRepo: ReportSnapshotRepository,
     private val objectMapper: ObjectMapper,
     private val liveDataService: LiveDataService,
+    private val metrics: AppMetrics,
     txManager: PlatformTransactionManager
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val readTx = TransactionTemplate(txManager).apply { isReadOnly = true }
 
-    /** Runs each widget query in its own transaction so one failure doesn't kill the whole render. */
-    private val widgetTxTemplate = TransactionTemplate(txManager).apply {
-        propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-    }
+    private class RenderPlan(
+        val report: Report, val parameters: Map<String, Any?>, val widgets: List<ReportWidget>, val layers: Map<Long, List<ChartLayer>>
+    )
 
     /**
      * Render a full report: execute all visible widget queries and return data.
+     *
+     * Not transactional: the definition is read in a short transaction, and the queries run after it, so a
+     * long query does not hold a connection of the metadata pool. With [useCache] the results may come from
+     * the query cache, when it is on. The [excludedWidgets] are hidden from the reader and are not run.
      */
-    @Transactional(readOnly = true)
-    fun renderReport(reportId: Long, request: RenderReportRequest, username: String): RenderReportResponse {
+    fun renderReport(
+        reportId: Long, request: RenderReportRequest, username: String, useCache: Boolean = false,
+        excludedWidgets: Set<Long> = emptySet()
+    ): RenderReportResponse {
         val startMs = System.currentTimeMillis()
 
-        val report = reportRepo.findById(reportId)
-            .orElseThrow { IllegalArgumentException("Report not found: $reportId") }
-
-        // Merge provided parameters with defaults
-        val resolvedParams = resolveParameters(report, request.parameters)
-
-        // Execute each visible widget, or only the requested ones
+        // Each visible widget, or only the requested ones
         val requestedIds = request.widgetIds?.toSet()
-        val widgets = widgetRepo.findByReportIdOrderBySortOrder(reportId)
-        val renderedWidgets = widgets
-            .filter { it.isVisible && (requestedIds == null || it.id in requestedIds) }
-            .map { widget -> renderWidget(widget, resolvedParams, username) }
+        val plan = readTx.execute {
+            val report = reportRepo.findById(reportId)
+                .orElseThrow { NoSuchElementException("Report not found: $reportId") }
+            val widgets = widgetRepo.findByReportIdOrderBySortOrder(reportId)
+                .filter { it.isVisible && (requestedIds == null || it.id in requestedIds) && it.id !in excludedWidgets }
+            val charts = widgets.filter { it.widgetType == WidgetType.CHART }.map { it.id }
+            val layers = if (charts.isEmpty()) emptyList() else layerRepo.findByWidgetIdInOrderBySortOrder(charts)
+            RenderPlan(
+                report, resolveParameters(report, request.parameters), widgets,
+                layers.filter { it.queryId != null || (it.datasourceId != null && !it.rawSql.isNullOrBlank()) }.groupBy { it.widgetId }
+            )
+        }!!
+        val report = plan.report
+        val resolvedParams = plan.parameters
+        val renderedWidgets = plan.widgets.map { widget ->
+            renderWidget(widget, plan.layers[widget.id].orEmpty(), resolvedParams, username, useCache)
+        }
 
         val totalMs = System.currentTimeMillis() - startMs
+        metrics.reportRendered(totalMs)
         if (requestedIds == null) {
             log.info("Rendered report '{}' (id={}) with {} widgets in {}ms",
                 report.name, reportId, renderedWidgets.size, totalMs)
@@ -86,42 +102,36 @@ class ReportRenderService(
         return response
     }
 
+    /** A saved snapshot and the data it was made of; no data when the render failed. */
+    class SnapshotRender(val snapshot: ReportSnapshot, val result: RenderReportResponse?)
+
     /**
-     * Render and save a snapshot (for scheduling or manual snapshots).
+     * Render and save a snapshot (for scheduling or manual snapshots). A failed render is saved as well.
      */
-    @Transactional
     fun renderAndSnapshot(reportId: Long, params: Map<String, Any?>, username: String,
-                          scheduleId: Long? = null, outputFormat: OutputFormat = OutputFormat.JSON): ReportSnapshot {
+                          scheduleId: Long? = null, outputFormat: OutputFormat = OutputFormat.JSON,
+                          createdBy: Long? = null): SnapshotRender {
         val startMs = System.currentTimeMillis()
-
-        return try {
-            val renderResult = renderReport(reportId, RenderReportRequest(params), username)
-
-            val snapshot = ReportSnapshot(
-                reportId = reportId,
-                scheduleId = scheduleId,
-                parameters = objectMapper.writeValueAsString(params),
-                resultData = objectMapper.writeValueAsString(renderResult),
-                outputFormat = outputFormat,
-                status = "SUCCESS",
-                executionMs = System.currentTimeMillis() - startMs,
-                createdBy = null
-            )
-            snapshotRepo.save(snapshot)
+        var result: RenderReportResponse? = null
+        var error: String? = null
+        try {
+            result = renderReport(reportId, RenderReportRequest(params), username)
         } catch (e: Exception) {
             log.error("Failed to render report {} for snapshot: {}", reportId, e.message)
-            val snapshot = ReportSnapshot(
-                reportId = reportId,
-                scheduleId = scheduleId,
-                parameters = objectMapper.writeValueAsString(params),
-                outputFormat = outputFormat,
-                status = "ERROR",
-                executionMs = System.currentTimeMillis() - startMs,
-                errorMessage = e.message,
-                createdBy = null
-            )
-            snapshotRepo.save(snapshot)
+            error = e.message ?: e.javaClass.simpleName
         }
+        val snapshot = snapshotRepo.save(ReportSnapshot(
+            reportId = reportId,
+            scheduleId = scheduleId,
+            parameters = objectMapper.writeValueAsString(params),
+            resultData = result?.let { objectMapper.writeValueAsString(it) } ?: "{}",
+            outputFormat = outputFormat,
+            status = if (error == null) "SUCCESS" else "ERROR",
+            executionMs = System.currentTimeMillis() - startMs,
+            errorMessage = error,
+            createdBy = createdBy
+        ))
+        return SnapshotRender(snapshot, result)
     }
 
     /**
@@ -170,140 +180,93 @@ class ReportRenderService(
     private fun resolveDefaultValue(param: ReportParameter): Any? = ParameterDefaults.resolve(param.defaultValue)
 
     companion object {
+        private const val MAX_WIDGET_ROWS = 10000
+
         // Widgets that never have a data source attached. TEXT used to be in
         // this set but TEXT widgets can carry placeholder syntax in their
         // body and need their bound query executed for {column:format}
         // interpolation to work in view mode - so TEXT now goes through the
-        // normal render path; if it has no source, executeWidgetQuery
-        // returns null gracefully via its else branch.
+        // normal render path; without a source it has no data.
         private val NON_DATA_WIDGETS = setOf(
             WidgetType.IMAGE, WidgetType.BUTTON,
             WidgetType.WEBPAGE, WidgetType.SPACER, WidgetType.DIVIDER
         )
     }
 
-    private fun renderWidget(widget: ReportWidget, reportParams: Map<String, Any?>, username: String): RenderedWidget {
-        // Non-data widgets: return immediately, no query needed
-        if (widget.widgetType in NON_DATA_WIDGETS) {
-            return RenderedWidget(
-                widgetId = widget.id, widgetType = widget.widgetType,
-                title = widget.title, body = widget.body,
-                chartConfig = widget.chartConfig,
-                position = widget.position, style = widget.style,
-                data = null
-            )
-        }
+    /** The [layers] are the series of the chart that have their own query. */
+    private fun renderWidget(
+        widget: ReportWidget, layers: List<ChartLayer>, reportParams: Map<String, Any?>, username: String, useCache: Boolean
+    ): RenderedWidget {
+        val rendered = RenderedWidget(
+            widgetId = widget.id, widgetType = widget.widgetType,
+            title = widget.title, body = widget.body,
+            chartConfig = widget.chartConfig,
+            position = widget.position, style = widget.style,
+            data = null
+        )
+        if (widget.widgetType in NON_DATA_WIDGETS) return rendered
 
         return try {
-            val widgetParams = mapWidgetParams(widget, reportParams)
-            // Each widget query runs in its own transaction so that:
-            // 1) query stats writes are not blocked by the outer read-only tx
-            // 2) one widget failure doesn't rollback the entire render
-            val data = widgetTxTemplate.execute {
-                executeWidgetQuery(widget, widgetParams, username)
-            }
-
-            RenderedWidget(
-                widgetId = widget.id, widgetType = widget.widgetType,
-                title = widget.title, body = widget.body,
-                chartConfig = widget.chartConfig,
-                position = widget.position, style = widget.style,
-                data = data
+            val params = mapParams(widget.paramMapping, reportParams)
+            val data = runQuery(widget.queryId, widget.datasourceId, widget.rawSql, params, username, useCache)
+            rendered.copy(
+                data = data?.let { transformed(widget, it, params, username) },
+                layerData = layers.associate { it.id to layerData(it, params, username, useCache) }.ifEmpty { null }
             )
         } catch (e: Exception) {
             log.warn("Widget {} (id={}) failed: {}", widget.title ?: widget.widgetType, widget.id, e.message)
-            RenderedWidget(
-                widgetId = widget.id, widgetType = widget.widgetType,
-                title = widget.title, body = widget.body,
-                chartConfig = widget.chartConfig,
-                position = widget.position, style = widget.style,
-                data = null, error = e.message
-            )
+            rendered.copy(error = e.message)
         }
     }
 
+    private fun transformed(widget: ReportWidget, data: WidgetData, params: Map<String, Any?>, username: String): WidgetData {
+        val scriptId = try {
+            objectMapper.readTree(widget.chartConfig)?.get("transformScriptId")?.takeIf { it.isIntegralNumber }?.asLong()
+        } catch (_: JacksonException) { null } ?: return data
+        return scriptService.transform(scriptId, data, params, username)
+    }
+
+    private fun layerData(layer: ChartLayer, widgetParams: Map<String, Any?>, username: String, useCache: Boolean): WidgetData = try {
+        runQuery(layer.queryId, layer.datasourceId, layer.rawSql, mapParams(layer.paramMapping, widgetParams), username, useCache)!!
+    } catch (e: Exception) {
+        // Without one of its series the chart would look complete
+        throw IllegalStateException("${layer.label?.ifBlank { null } ?: layer.name}: ${e.message}", e)
+    }
+
     /**
-     * Map report-level parameters to widget-level parameters using the
-     * widget's paramMapping configuration.
-     *
-     * paramMapping is a JSON like: {"dateFrom": "reportStartDate", "dateTo": "reportEndDate"}
-     * where keys are query parameter names and values are report parameter names.
+     * Report parameters under the names the query knows. The mapping is a JSON like
+     * {"dateFrom": "reportStartDate"}: names of the query to names of the report. All report parameters are
+     * passed as well, so :param in the SQL always resolves.
      */
-    private fun mapWidgetParams(widget: ReportWidget, reportParams: Map<String, Any?>): Map<String, Any?> {
+    private fun mapParams(paramMapping: String, reportParams: Map<String, Any?>): Map<String, Any?> {
         val mapping: Map<String, String> = try {
-            if (widget.paramMapping == "{}") emptyMap()
-            else objectMapper.readValue(widget.paramMapping)
-        } catch (e: Exception) {
+            objectMapper.readValue(paramMapping)
+        } catch (_: JacksonException) {
             emptyMap()
         }
-
-        // Always pass all report params through (so :param in SQL always resolves)
-        val result = mutableMapOf<String, Any?>()
-        result.putAll(reportParams)
-        // Apply explicit mappings on top (renames query param -> report param)
-        for ((queryParam, reportParam) in mapping) {
-            if (reportParams.containsKey(reportParam)) {
-                result[queryParam] = reportParams[reportParam]
-            }
-        }
-        return result
+        return reportParams + mapping.filterValues { it in reportParams }.mapValues { reportParams[it.value] }
     }
 
-    /**
-     * Execute the query associated with a widget.
-     * Priority: queryId > rawSql > null (TEXT/IMAGE widgets have no data)
-     */
-    private fun executeWidgetQuery(widget: ReportWidget, params: Map<String, Any?>, username: String): WidgetData? {
-        // Non-data widgets
-        if (widget.widgetType in NON_DATA_WIDGETS) {
-            return null
-        }
-
+    /** The rows of a saved query or, without one, of the own SQL; null when neither is set. */
+    private fun runQuery(
+        queryId: Long?, datasourceId: Long?, sql: String?, params: Map<String, Any?>, username: String, useCache: Boolean
+    ): WidgetData? {
         val startMs = System.currentTimeMillis()
-
-        when {
-            // Widget bound to a saved query
-            widget.queryId != null -> {
-                val result = savedQueryService.executeSavedQuery(
-                    queryId = widget.queryId!!,
-                    parameters = params,
-                    username = username,
-                    ipAddress = "system"
-                )
-                return WidgetData(
-                    columns = result.columns.map { it.name },
-                    rows = result.rows,
-                    rowCount = result.rowCount,
-                    executionMs = System.currentTimeMillis() - startMs,
-                    truncated = result.truncated
-                )
-            }
-
-            // Widget with inline SQL
-            widget.rawSql != null && widget.datasourceId != null -> {
-                val request = QueryExecuteRequest(
-                    datasourceId = widget.datasourceId!!,
-                    sql = widget.rawSql!!,
-                    parameters = params,
-                    limit = 10000
-                )
-                val result = savedQueryService.executeAdHocQuery(
-                    request = request,
-                    username = username,
-                    ipAddress = "system"
-                )
-                return WidgetData(
-                    columns = result.columns.map { it.name },
-                    rows = result.rows,
-                    rowCount = result.rowCount,
-                    executionMs = System.currentTimeMillis() - startMs,
-                    truncated = result.truncated
-                )
-            }
-
-            // KPI/FILTER widgets might not have queries yet
+        val result = when {
+            queryId != null -> savedQueryService.executeSavedQuery(
+                queryId = queryId, parameters = params, limit = MAX_WIDGET_ROWS,
+                username = username, ipAddress = "system", useCache = useCache
+            )
+            sql != null && datasourceId != null -> savedQueryService.executeAdHocQuery(
+                QueryExecuteRequest(datasourceId = datasourceId, sql = sql, parameters = params, limit = MAX_WIDGET_ROWS),
+                username = username, ipAddress = "system", useCache = useCache
+            )
             else -> return null
         }
+        return WidgetData(
+            columns = result.columns.map { it.name }, rows = result.rows, rowCount = result.rowCount,
+            executionMs = System.currentTimeMillis() - startMs, truncated = result.truncated
+        )
     }
 
     private fun toSnapshotResponse(s: ReportSnapshot) = SnapshotResponse(

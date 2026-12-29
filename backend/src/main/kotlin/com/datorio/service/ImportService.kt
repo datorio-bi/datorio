@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.multipart.MultipartFile
 import java.io.ByteArrayOutputStream
@@ -27,12 +28,15 @@ import java.io.InputStream
 import java.nio.charset.Charset
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.zip.ZipInputStream
 
 private const val MAX_ERRORS_STORED = 100
 private const val BATCH_SIZE = 500
 private const val PREVIEW_ROWS = 5
+private val CELL_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 private const val MAX_ZIP_UNCOMPRESSED_BYTES = 500L * 1024 * 1024  // 500 MB
 
 @Service
@@ -201,6 +205,9 @@ class ImportService(
         return try {
             importLog.rowsTotal = rows.size
 
+            // An empty file must not empty the table
+            require(rows.isNotEmpty() || source.loadMode != "replace") { "The file has no data rows, the table was not changed" }
+
             val headerErrors = validateFileHeaders(rows, source)
             if (headerErrors.isNotEmpty()) {
                 importLog.rowsImported = 0
@@ -218,8 +225,8 @@ class ImportService(
                 )
             }
 
-            val errors = validateRows(rows, source.mappings)
-            errors.take(MAX_ERRORS_STORED).forEach { e ->
+            val (errors, failedRows) = validateRows(rows, source.mappings)
+            errors.forEach { e ->
                 errorRepo.save(ImportLogError(
                     log = importLog,
                     rowNumber = e.rowNumber,
@@ -230,17 +237,17 @@ class ImportService(
 
             if (errors.isNotEmpty()) {
                 importLog.rowsImported = 0
-                importLog.rowsFailed = errors.size
+                importLog.rowsFailed = failedRows
                 importLog.status = "error"
-                importLog.errorDetail = "Validation failed: ${errors.size} row(s) with errors"
+                importLog.errorDetail = "Validation failed: $failedRows row(s) with errors"
                 logRepo.save(importLog)
                 return ImportUploadResult(
                     logId = importLog.id,
                     rowsTotal = rows.size,
                     rowsImported = 0,
-                    rowsFailed = errors.size,
+                    rowsFailed = failedRows,
                     status = "error",
-                    errors = errors.take(MAX_ERRORS_STORED),
+                    errors = errors,
                 )
             }
 
@@ -327,10 +334,15 @@ class ImportService(
         else           -> "uploadedAt"
     }
 
-    fun getErrors(logId: Long): List<ImportErrorDetail> =
-        errorRepo.findAllByLogId(logId).map {
+    /** Errors quote the values of the file, so an uploader sees only those of their own uploads. */
+    @Transactional(readOnly = true)
+    fun getErrors(logId: Long, onlyOf: String? = null): List<ImportErrorDetail> {
+        val upload = logRepo.findById(logId).orElseThrow { NoSuchElementException("Upload not found: $logId") }
+        if (onlyOf != null && upload.uploadedBy?.username != onlyOf) throw AccessDeniedException("Upload $logId belongs to another user")
+        return errorRepo.findAllByLogId(logId).map {
             ImportErrorDetail(it.rowNumber, it.columnName, it.errorMessage)
         }
+    }
 
     // ── Constant value injection ──────────────────────────────────────────────
 
@@ -484,13 +496,16 @@ class ImportService(
             val row = sheet.getRow(rowIdx) ?: continue
             val map = mutableMapOf<String, String?>()
             map.putAll(preHeaderContext)
+            var hasValue = false
             headers.forEachIndexed { i, header ->
                 if (header.isNotEmpty()) {
-                    val cell = row.getCell(i)
-                    map[header] = cellToString(cell, evaluator)
+                    val value = cellToString(row.getCell(i), evaluator)
+                    if (value != null) hasValue = true
+                    map[header] = value
                 }
             }
-            result.add(map)
+            // Excel keeps formatted rows without values below the data; the CSV parser skips empty lines too
+            if (hasValue) result.add(map)
         }
         workbook.close()
         return result
@@ -522,7 +537,7 @@ class ImportService(
                 val value = cell.numericCellValue
                 val format = cell.cellStyle.dataFormatString.orEmpty()
                 when {
-                    DateUtil.isCellDateFormatted(cell) -> cell.localDateTimeCellValue.toLocalDate().toString()
+                    DateUtil.isCellDateFormatted(cell) -> dateCellToString(cell.localDateTimeCellValue)
                     zeroPaddedFormat.matches(format) && value >= 0 && value % 1 == 0.0 ->
                         value.toLong().toString().padStart(format.length, '0')
                     else -> NumberToTextConverter.toText(value)
@@ -532,6 +547,9 @@ class ImportService(
             else -> cell.stringCellValue?.trim()?.ifEmpty { null }
         }
     }
+
+    private fun dateCellToString(value: LocalDateTime): String =
+        if (value.toLocalTime() == LocalTime.MIDNIGHT) value.toLocalDate().toString() else value.format(CELL_DATE_TIME)
 
     // ── CSV / TSV (Apache Commons CSV) ────────────────────────────────────────
 
@@ -749,11 +767,17 @@ class ImportService(
     private fun validateRows(
         rows: List<Map<String, String?>>,
         mappings: List<ImportSourceMapping>,
-    ): List<ImportErrorDetail> {
+    ): Pair<List<ImportErrorDetail>, Int> {
         val errors = mutableListOf<ImportErrorDetail>()
+        var failedRows = 0
+        var failed = false
+        fun report(error: ImportErrorDetail) {
+            failed = true
+            if (errors.size < MAX_ERRORS_STORED) errors.add(error)
+        }
 
         rows.forEachIndexed { rowIdx, row ->
-            if (errors.size >= MAX_ERRORS_STORED) return errors
+            failed = false
             val rowNumber = rowIdx + 1
             mappings.forEach { m ->
                 // Const-value mappings store their value under targetColumn (see applyConstValues).
@@ -761,7 +785,7 @@ class ImportService(
                 val value = row[rowKey]
                 if (value == null || value.isBlank()) {
                     if (!m.nullable) {
-                        errors.add(ImportErrorDetail(rowNumber, m.sourceColumn, "Required value is missing"))
+                        report(ImportErrorDetail(rowNumber, m.sourceColumn, "Required value is missing"))
                     }
                     return@forEach
                 }
@@ -771,23 +795,41 @@ class ImportService(
                     "boolean" -> if (value.lowercase() !in setOf("true", "false", "1", "0", "yes", "no")) "Cannot parse '$value' as boolean" else null
                     "date" -> {
                         val fmt = m.dateFormat ?: "yyyy-MM-dd"
-                        try { LocalDate.parse(value, DateTimeFormatter.ofPattern(fmt)); null }
+                        try { parseDate(value, fmt); null }
                         catch (_: Exception) { "Cannot parse '$value' as date with format '$fmt'" }
                     }
                     "datetime" -> {
                         val fmt = m.dateFormat ?: "yyyy-MM-dd HH:mm:ss"
-                        try { LocalDateTime.parse(value, DateTimeFormatter.ofPattern(fmt)); null }
+                        try { parseDateTime(value, fmt); null }
                         catch (_: Exception) { "Cannot parse '$value' as datetime with format '$fmt'" }
                     }
                     else -> null
                 }
                 if (parseError != null) {
-                    errors.add(ImportErrorDetail(rowNumber, m.targetColumn, parseError))
+                    report(ImportErrorDetail(rowNumber, m.targetColumn, parseError))
                 }
             }
+            if (failed) failedRows++
         }
-        return errors
+        return errors to failedRows
     }
+
+    // A date cell of Excel arrives as ISO text whatever the format of the mapping; its time is dropped for a date column
+    private fun parseDate(value: String, format: String): LocalDate =
+        try { LocalDate.parse(value, DateTimeFormatter.ofPattern(format)) }
+        catch (e: DateTimeParseException) {
+            runCatching { LocalDate.parse(value) }
+                .recoverCatching { LocalDateTime.parse(value, CELL_DATE_TIME).toLocalDate() }
+                .getOrElse { throw e }
+        }
+
+    private fun parseDateTime(value: String, format: String): LocalDateTime =
+        try { LocalDateTime.parse(value, DateTimeFormatter.ofPattern(format)) }
+        catch (e: DateTimeParseException) {
+            runCatching { LocalDateTime.parse(value, CELL_DATE_TIME) }
+                .recoverCatching { LocalDate.parse(value).atStartOfDay() }
+                .getOrElse { throw e }
+        }
 
     // ── Database write ────────────────────────────────────────────────────────
 
@@ -902,7 +944,7 @@ class ImportService(
             "boolean" -> ps.setBoolean(idx, raw.lowercase() in setOf("true", "1", "yes"))
             "date" -> {
                 val fmt = mapping.dateFormat ?: "yyyy-MM-dd"
-                val ld = LocalDate.parse(raw, DateTimeFormatter.ofPattern(fmt))
+                val ld = parseDate(raw, fmt)
                 // Use setObject with LocalDate to avoid java.sql.Date timezone conversion.
                 // Date.valueOf(ld) creates midnight in JVM default timezone which JDBC then
                 // converts to UTC epoch, potentially shifting the date by +-1 day.
@@ -910,7 +952,7 @@ class ImportService(
             }
             "datetime" -> {
                 val fmt = mapping.dateFormat ?: "yyyy-MM-dd HH:mm:ss"
-                val ldt = LocalDateTime.parse(raw, DateTimeFormatter.ofPattern(fmt))
+                val ldt = parseDateTime(raw, fmt)
                 ps.setObject(idx, ldt)
             }
             else -> ps.setString(idx, raw)

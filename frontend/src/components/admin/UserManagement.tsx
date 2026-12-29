@@ -1,356 +1,158 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
-import {
-  adminUserApi, adminRoleApi,
-  AdminUser, RoleListItem
-} from '@/api/admin';
-import { formatLocale } from '@/utils/formatLocale';
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { KeyRound, Pencil, Plus, Search, Trash2, UserCheck, UserX } from 'lucide-react'
+import clsx from 'clsx'
+import toast from 'react-hot-toast'
+import { adminRoleApi, adminUserApi, type AdminUser, type PageResponse, type RoleListItem } from '@/api/admin'
+import { useAuthStore } from '@/store/authStore'
+import LoadingSpinner from '@/components/common/LoadingSpinner'
+import ErrorState from '@/components/common/ErrorState'
+import ActionMenu from '@/components/common/ActionMenu'
+import Pagination from '@/components/common/Pagination'
+import { apiErrorMessage, toastApiError } from '@/components/common/apiError'
+import { confirmDialog } from '@/components/common/confirmStore'
+import { formatDate } from '@/components/common/dates'
+import { protectedReason } from './users'
+import RoleBadge from './RoleBadge'
+import UserDialog from './UserDialog'
+import ResetPasswordDialog from './ResetPasswordDialog'
 
-interface UserFormData {
-  username: string;
-  email: string;
-  password: string;
-  displayName: string;
-  roleIds: number[];
-  isActive: boolean;
-}
+const PAGE_SIZE = 20
 
-const emptyForm: UserFormData = {
-  username: '', email: '', password: '',
-  displayName: '', roleIds: [], isActive: true
-};
+export default function UserManagement() {
+  const { t } = useTranslation()
+  const ownName = useAuthStore(s => s.user?.username)
+  const [data, setData] = useState<PageResponse<AdminUser> | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [request, setRequest] = useState({ page: 0, search: '', attempt: 0 })
+  const [roles, setRoles] = useState<RoleListItem[]>([])
+  const [rolesError, setRolesError] = useState<string>()
+  const [dialog, setDialog] = useState<{ type: 'user' | 'password'; user?: AdminUser } | null>(null)
 
-const UserManagement: React.FC = () => {
-  const { t } = useTranslation();
-  const [users, setUsers] = useState<AdminUser[]>([]);
-  const [totalPages, setTotalPages] = useState(0);
-  const [page, setPage] = useState(0);
-  const [search, setSearch] = useState('');
-  const [roles, setRoles] = useState<RoleListItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  // Modal state
-  const [showModal, setShowModal] = useState(false);
-  const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
-  const [form, setForm] = useState<UserFormData>(emptyForm);
-
-  // Reset password modal
-  const [resetUserId, setResetUserId] = useState<number | null>(null);
-  const [newPassword, setNewPassword] = useState('');
-
-  const loadUsers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await adminUserApi.list(page, 20, search || undefined);
-      setUsers(data.content);
-      setTotalPages(data.totalPages);
-    } catch (e: any) {
-      setError(e.response?.data?.message || t('admin.failed_load_users'));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, search]);
+  const reload = () => setRequest(prev => ({ ...prev, attempt: prev.attempt + 1 }))
 
   useEffect(() => {
-    loadUsers();
-    adminRoleApi.list().then(setRoles).catch(() => {});
-  }, [loadUsers]);
+    let stale = false
+    // Typing in the search does not send a request per letter
+    const timer = setTimeout(() => {
+      setLoading(true)
+      setError(null)
+      adminUserApi.list(request.page, PAGE_SIZE, request.search.trim() || undefined)
+        .then(r => {
+          if (stale) return
+          setData(r)
+          // The last user of the last page was deleted
+          if (r.content.length === 0 && request.page > 0) setRequest(prev => ({ ...prev, page: Math.max(0, r.totalPages - 1) }))
+        })
+        .catch(e => { if (!stale) setError(apiErrorMessage(e, t('admin.failed_load_users'))) })
+        .finally(() => { if (!stale) setLoading(false) })
+    }, request.search ? 250 : 0)
+    return () => { stale = true; clearTimeout(timer) }
+  }, [request, t])
 
-  const handleCreate = () => {
-    setEditingUser(null);
-    setForm(emptyForm);
-    setShowModal(true);
-  };
+  useEffect(() => {
+    adminRoleApi.list().then(setRoles).catch(e => setRolesError(apiErrorMessage(e, t('admin.failed_load_roles'))))
+  }, [t])
 
-  const handleEdit = (user: AdminUser) => {
-    setEditingUser(user);
-    setForm({
-      username: user.username,
-      email: user.email,
-      password: '',
-      displayName: user.displayName || '',
-      roleIds: user.roles.map(r => r.id),
-      isActive: user.isActive
-    });
-    setShowModal(true);
-  };
-
-  const handleSubmit = async () => {
+  const toggleActive = async (user: AdminUser) => {
+    if (user.isActive && !await confirmDialog({
+      title: t('admin.deactivate_title', { name: user.username }), message: t('admin.deactivate_message'), confirmText: t('admin.deactivate'), danger: true,
+    })) return
     try {
-      if (editingUser) {
-        await adminUserApi.update(editingUser.id, {
-          email: form.email,
-          displayName: form.displayName || undefined,
-          isActive: form.isActive,
-          roleIds: form.roleIds
-        });
-      } else {
-        await adminUserApi.create({
-          username: form.username,
-          email: form.email,
-          password: form.password,
-          displayName: form.displayName || undefined,
-          roleIds: form.roleIds,
-          isActive: form.isActive
-        });
-      }
-      setShowModal(false);
-      loadUsers();
-    } catch (e: any) {
-      setError(e.response?.data?.message || t('common.operation_failed'));
+      await adminUserApi.toggleActive(user.id)
+      toast.success(t(user.isActive ? 'admin.deactivated' : 'admin.activated', { name: user.username }))
+      reload()
+    } catch (e) {
+      toastApiError(e, t('admin.failed_toggle'))
     }
-  };
+  }
 
-  const handleToggleActive = async (user: AdminUser) => {
+  const remove = async (user: AdminUser) => {
+    if (!await confirmDialog({
+      title: t('admin.delete_user_title', { name: user.username }), message: t('admin.delete_user_message'), confirmText: t('common.delete'), danger: true,
+    })) return
     try {
-      await adminUserApi.toggleActive(user.id);
-      loadUsers();
-    } catch (e: any) {
-      setError(e.response?.data?.message || t('admin.failed_toggle'));
+      await adminUserApi.delete(user.id)
+      toast.success(t('common.deleted'))
+      reload()
+    } catch (e) {
+      toastApiError(e, t('admin.failed_delete'))
     }
-  };
+  }
 
-  const handleDelete = async (user: AdminUser) => {
-    if (!confirm(t('admin.delete_user_confirm', { name: user.username }))) return;
-    try {
-      await adminUserApi.delete(user.id);
-      loadUsers();
-    } catch (e: any) {
-      setError(e.response?.data?.message || t('admin.failed_delete'));
-    }
-  };
-
-  const handleResetPassword = async () => {
-    if (!resetUserId || !newPassword) return;
-    try {
-      await adminUserApi.resetPassword(resetUserId, newPassword);
-      setResetUserId(null);
-      setNewPassword('');
-    } catch (e: any) {
-      setError(e.response?.data?.message || t('admin.failed_reset'));
-    }
-  };
-
-  const toggleRole = (roleId: number) => {
-    setForm(prev => ({
-      ...prev,
-      roleIds: prev.roleIds.includes(roleId)
-        ? prev.roleIds.filter(id => id !== roleId)
-        : [...prev.roleIds, roleId]
-    }));
-  };
-
-  const isCreateMode = !editingUser;
-  const isSubmitDisabled =
-    !form.username.trim() ||
-    !form.email.trim() ||
-    (isCreateMode && !form.password.trim());
+  const users = data?.content ?? []
+  const cell = 'px-3 py-2.5'
 
   return (
-    <div className="admin-users">
-      <div className="admin-header">
-        <h2>{t('admin.user_management')}</h2>
-        <button className="btn btn-primary" onClick={handleCreate}>
-          {t('admin.new_user')}
-        </button>
-      </div>
-
-      {error && (
-        <div className="alert alert-error" onClick={() => setError('')}>
-          {error}
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="relative w-full sm:w-80">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <input className="input pl-9" value={request.search} placeholder={t('admin.search_users')} aria-label={t('admin.search_users')}
+            onChange={e => setRequest(prev => ({ ...prev, page: 0, search: e.target.value }))} />
         </div>
-      )}
-
-      {/* Search */}
-      <div className="search-bar">
-        <input
-          type="text"
-          placeholder={t('admin.search_users')}
-          value={search}
-          onChange={e => { setSearch(e.target.value); setPage(0); }}
-        />
+        <button type="button" className="btn-primary" onClick={() => setDialog({ type: 'user' })}><Plus className="w-4 h-4" /> {t('admin.new_user')}</button>
       </div>
 
-      {/* Users Table */}
-      <div className="table-container">
-        <table>
-          <thead>
-            <tr>
-              <th>{t('admin.col.username')}</th>
-              <th>{t('admin.col.email')}</th>
-              <th>{t('admin.col.display_name')}</th>
-              <th>{t('admin.col.roles')}</th>
-              <th>{t('admin.col.status')}</th>
-              <th>{t('admin.col.created')}</th>
-              <th>{t('admin.col.actions')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr><td colSpan={7} className="text-center">{t('common.loading')}</td></tr>
-            ) : users.length === 0 ? (
-              <tr><td colSpan={7} className="text-center">{t('admin.no_users')}</td></tr>
-            ) : users.map(user => (
-              <tr key={user.id} className={!user.isActive ? 'row-inactive' : ''}>
-                <td className="font-mono">{user.username}</td>
-                <td>{user.email}</td>
-                <td>{user.displayName || '—'}</td>
-                <td>
-                  {user.roles.map(r => (
-                    <span key={r.id} className={`badge badge-${r.name.toLowerCase()}`}>
-                      {r.name}
-                    </span>
-                  ))}
-                </td>
-                <td>
-                  <span className={`status-dot ${user.isActive ? 'active' : 'inactive'}`} />
-                  {user.isActive ? t('common.status.active') : t('common.status.disabled')}
-                </td>
-                <td>{new Date(user.createdAt).toLocaleDateString(formatLocale)}</td>
-                <td className="actions">
-                  <button className="btn btn-sm" onClick={() => handleEdit(user)} title={t('common.edit')}>
-                    ✏️
-                  </button>
-                  <button className="btn btn-sm" onClick={() => {
-                    setResetUserId(user.id);
-                    setNewPassword('');
-                  }} title={t('admin.reset_password')}>
-                    🔑
-                  </button>
-                  <button className="btn btn-sm" onClick={() => handleToggleActive(user)}
-                    title={user.isActive ? t('admin.deactivate') : t('admin.activate')}>
-                    {user.isActive ? '🚫' : '✅'}
-                  </button>
-                  {user.username !== 'admin' && (
-                    <button className="btn btn-sm btn-danger" onClick={() => handleDelete(user)} title={t('common.delete')}>
-                      🗑️
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="pagination">
-          <button disabled={page === 0} onClick={() => setPage(p => p - 1)}>{t('common.pagination.prev')}</button>
-          <span>{t('common.pagination.page_of', { current: page + 1, total: totalPages })}</span>
-          <button disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}>{t('common.pagination.next')}</button>
-        </div>
-      )}
-
-      {/* Create/Edit Modal */}
-      {showModal && (
-        <div className="modal-overlay">
-          <div className="modal" onClick={e => e.stopPropagation()}>
-            <h3>{editingUser ? t('admin.edit_user', { name: editingUser.username }) : t('admin.create_user')}</h3>
-            <form onSubmit={(e) => { e.preventDefault(); void handleSubmit(); }}>
-            <div className="form-group">
-              <label>{t('admin.field.username')}</label>
-              <input
-                type="text"
-                value={form.username}
-                onChange={e => setForm(prev => ({ ...prev, username: e.target.value }))}
-                disabled={!!editingUser}
-                placeholder="username"
-              />
-            </div>
-            <div className="form-group">
-              <label>{t('admin.field.email')}</label>
-              <input
-                type="email"
-                value={form.email}
-                onChange={e => setForm(prev => ({ ...prev, email: e.target.value }))}
-                placeholder="user@example.com"
-              />
-            </div>
-            {!editingUser && (
-              <div className="form-group">
-                <label>{t('admin.field.password')}</label>
-                <input
-                  type="password"
-                  value={form.password}
-                  onChange={e => setForm(prev => ({ ...prev, password: e.target.value }))}
-                  placeholder={t('admin.password_placeholder')}
-                />
-              </div>
-            )}
-            <div className="form-group">
-              <label>{t('admin.field.display_name')}</label>
-              <input
-                type="text"
-                value={form.displayName}
-                onChange={e => setForm(prev => ({ ...prev, displayName: e.target.value }))}
-                placeholder="John Doe"
-              />
-            </div>
-            <div className="form-group">
-              <label>{t('admin.field.roles')}</label>
-              <div className="checkbox-group">
-                {roles.map(role => (
-                  <label key={role.id} className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={form.roleIds.includes(role.id)}
-                      onChange={() => toggleRole(role.id)}
-                    />
-                    <span className={`badge badge-${role.name.toLowerCase()}`}>{role.name}</span>
-                    {role.isSystem && <small>{t('admin.system_role')}</small>}
-                  </label>
-                ))}
-              </div>
-            </div>
-            <div className="form-group">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={form.isActive}
-                  onChange={e => setForm(prev => ({ ...prev, isActive: e.target.checked }))}
-                />
-                {t('admin.field.active')}
-              </label>
-            </div>
-            <div className="modal-actions">
-              <button type="button" className="btn" onClick={() => setShowModal(false)}>{t('common.cancel')}</button>
-              <button type="submit" className="btn btn-primary" disabled={isSubmitDisabled}>
-                {editingUser ? t('admin.save_changes') : t('admin.create_user_btn')}
-              </button>
-            </div>
-            </form>
+      {error && <ErrorState message={error} onRetry={reload} />}
+      {!data ? !error && <LoadingSpinner /> : !error && (
+        <div className={clsx(loading && 'opacity-60 transition-opacity')}>
+          <div className="card overflow-x-auto">
+            <table className="w-full min-w-[760px] text-sm text-slate-600 dark:text-slate-300">
+              <thead className="text-left text-xs text-slate-500 dark:text-slate-400 bg-surface-50 dark:bg-dark-surface-100">
+                <tr>
+                  {['username', 'email', 'roles', 'status', 'created'].map(c => <th key={c} className={`${cell} font-medium`}>{t(`admin.col.${c}`)}</th>)}
+                  <th className="w-12" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-100 dark:divide-dark-surface-100">
+                {users.map(user => {
+                  const reason = protectedReason(user, ownName)
+                  return (
+                    <tr key={user.id}>
+                      <td className={cell}>
+                        <span className="font-medium text-slate-800 dark:text-white break-all">{user.username}</span>
+                        {user.username === ownName && <span className="ml-1.5 text-xs text-slate-500 dark:text-slate-400">({t('admin.you')})</span>}
+                        {user.displayName && <span className="block text-xs text-slate-500 dark:text-slate-400">{user.displayName}</span>}
+                      </td>
+                      <td className={`${cell} break-all`}>{user.email}</td>
+                      <td className={cell}>
+                        <span className="flex flex-wrap gap-1">
+                          {user.roles.length ? user.roles.map(r => <RoleBadge key={r.id} name={r.name} />) : <span className="text-xs text-slate-500 dark:text-slate-400">{t('common.no_roles')}</span>}
+                        </span>
+                      </td>
+                      <td className={`${cell} whitespace-nowrap`}>
+                        <span className={clsx('inline-block w-2 h-2 mr-1.5 rounded-full', user.isActive ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500')} />
+                        {t(user.isActive ? 'common.status.active' : 'common.status.disabled')}
+                      </td>
+                      <td className={`${cell} whitespace-nowrap`}>{formatDate(user.createdAt)}</td>
+                      <td className="pr-2 text-right">
+                        <ActionMenu actions={[
+                          { label: t('common.edit'), icon: Pencil, onClick: () => setDialog({ type: 'user', user }) },
+                          { label: t('admin.reset_password'), icon: KeyRound, onClick: () => setDialog({ type: 'password', user }) },
+                          user.isActive
+                            ? { label: t('admin.deactivate'), icon: UserX, disabled: !!reason, title: reason && t(reason), onClick: () => { void toggleActive(user) } }
+                            : { label: t('admin.activate'), icon: UserCheck, onClick: () => { void toggleActive(user) } },
+                          { label: t('common.delete'), icon: Trash2, danger: true, disabled: !!reason, title: reason && t(reason), onClick: () => { void remove(user) } },
+                        ]} />
+                      </td>
+                    </tr>
+                  )
+                })}
+                {users.length === 0 && <tr><td colSpan={6} className="py-10 text-center text-slate-500 dark:text-slate-400">{t('admin.no_users')}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span>{t('admin.users_total', { count: data.totalElements })}</span>
+            <Pagination page={request.page} pages={data.totalPages} disabled={loading} onChange={page => setRequest(prev => ({ ...prev, page }))} />
           </div>
         </div>
       )}
 
-      {/* Reset Password Modal */}
-      {resetUserId !== null && (
-        <div className="modal-overlay" onClick={() => setResetUserId(null)}>
-          <div className="modal modal-sm" onClick={e => e.stopPropagation()}>
-            <h3>{t('admin.reset_password')}</h3>
-            <div className="form-group">
-              <label>{t('admin.new_password')}</label>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={e => setNewPassword(e.target.value)}
-                placeholder={t('admin.password_placeholder')}
-              />
-            </div>
-            <div className="modal-actions">
-              <button className="btn" onClick={() => setResetUserId(null)}>{t('common.cancel')}</button>
-              <button className="btn btn-primary" onClick={handleResetPassword}
-                disabled={newPassword.length < 6}>
-                {t('admin.reset_password')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {dialog?.type === 'user' && <UserDialog user={dialog.user} roles={roles} rolesError={rolesError} onClose={() => setDialog(null)} onSaved={reload} />}
+      {dialog?.type === 'password' && dialog.user && <ResetPasswordDialog user={dialog.user} onClose={() => setDialog(null)} />}
     </div>
-  );
-};
-
-export default UserManagement;
+  )
+}

@@ -1,90 +1,62 @@
-import React, { useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { profileApi } from '@/api/admin';
-// The page has its own route (/profile/password): it loads the admin styles itself and sits inside .admin-page
-import './admin.css';
+import { useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import toast from 'react-hot-toast'
+import { profileApi } from '@/api/admin'
+import PageHeader from '@/components/common/PageHeader'
+import Field from '@/components/common/Field'
+import PasswordInput from '@/components/common/PasswordInput'
+import { apiErrorMessage, toastApiError } from '@/components/common/apiError'
+import { MIN_PASSWORD } from './users'
 
-const ChangePassword: React.FC = () => {
-  const { t } = useTranslation();
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+const EMPTY = { current: '', next: '', repeat: '' }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setMessage('');
+export default function ChangePassword() {
+  const { t } = useTranslation()
+  const [form, setForm] = useState(EMPTY)
+  const [tried, setTried] = useState(false)
+  const [wrongCurrent, setWrongCurrent] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const set = (patch: Partial<typeof form>) => setForm(prev => ({ ...prev, ...patch }))
 
-    if (newPassword !== confirmPassword) {
-      setError(t('auth.passwords_no_match'));
-      return;
-    }
-    if (newPassword.length < 6) {
-      setError(t('auth.password_min_length'));
-      return;
-    }
+  const errors = {
+    current: !form.current ? t('common.field_required') : wrongCurrent ? t('auth.wrong_current_password') : undefined,
+    next: form.next.length < MIN_PASSWORD ? t('auth.password_min_length') : undefined,
+    repeat: form.next !== form.repeat ? t('auth.passwords_no_match') : undefined,
+  }
 
-    setLoading(true);
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    setTried(true)
+    if (saving || !form.current || errors.next || errors.repeat) return
+    setSaving(true)
     try {
-      await profileApi.changePassword(currentPassword, newPassword);
-      setMessage(t('auth.password_changed'));
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-    } catch (e: any) {
-      setError(e.response?.data?.message || t('auth.password_change_failed'));
+      await profileApi.changePassword(form.current, form.next)
+      toast.success(t('auth.password_changed'))
+      setForm(EMPTY)
+      setTried(false)
+    } catch (err) {
+      if (apiErrorMessage(err, '').startsWith('Current password')) setWrongCurrent(true)
+      else toastApiError(err, t('auth.password_change_failed'))
     } finally {
-      setLoading(false);
+      setSaving(false)
     }
-  };
+  }
 
   return (
-    <div className="admin-page">
-    <div className="change-password">
-      <h3>{t('auth.change_password')}</h3>
-
-      {message && <div className="alert alert-success">{message}</div>}
-      {error && <div className="alert alert-error">{error}</div>}
-
-      <form onSubmit={handleSubmit}>
-        <div className="form-group">
-          <label>{t('auth.current_password')}</label>
-          <input
-            type="password"
-            value={currentPassword}
-            onChange={e => setCurrentPassword(e.target.value)}
-            required
-          />
-        </div>
-        <div className="form-group">
-          <label>{t('auth.new_password')}</label>
-          <input
-            type="password"
-            value={newPassword}
-            onChange={e => setNewPassword(e.target.value)}
-            required
-            minLength={6}
-          />
-        </div>
-        <div className="form-group">
-          <label>{t('auth.confirm_password')}</label>
-          <input
-            type="password"
-            value={confirmPassword}
-            onChange={e => setConfirmPassword(e.target.value)}
-            required
-          />
-        </div>
-        <button className="btn btn-primary" type="submit" disabled={loading}>
-          {loading ? t('auth.changing') : t('auth.change_password')}
-        </button>
+    <div className="max-w-md mx-auto">
+      <PageHeader title={t('auth.change_password')} />
+      <form noValidate onSubmit={save} className="card p-6 space-y-4">
+        <Field label={t('auth.current_password')} required error={tried ? errors.current : undefined}>
+          <PasswordInput autoComplete="current-password" value={form.current} onChange={e => { setWrongCurrent(false); set({ current: e.target.value }) }} />
+        </Field>
+        <Field label={t('auth.new_password')} required error={tried ? errors.next : undefined} hint={t('admin.password_placeholder')}>
+          <PasswordInput autoComplete="new-password" value={form.next} onChange={e => set({ next: e.target.value })} />
+        </Field>
+        <Field label={t('auth.confirm_password')} required error={tried ? errors.repeat : undefined}>
+          <PasswordInput autoComplete="new-password" value={form.repeat} onChange={e => set({ repeat: e.target.value })} />
+        </Field>
+        <button type="submit" className="btn-primary" disabled={saving}>{saving ? t('auth.changing') : t('auth.change_password')}</button>
       </form>
     </div>
-    </div>
-  );
-};
-
-export default ChangePassword;
+  )
+}

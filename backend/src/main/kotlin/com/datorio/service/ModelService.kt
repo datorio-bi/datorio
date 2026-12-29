@@ -3,10 +3,14 @@ package com.datorio.service
 import com.datorio.datasource.ConnectionManager
 import com.datorio.model.*
 import com.datorio.model.dto.*
+import com.datorio.query.ExploreSqlBuilder
 import com.datorio.repository.*
 import org.slf4j.LoggerFactory
+import org.springframework.data.domain.Sort
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.sql.SQLException
 import java.time.OffsetDateTime
 
 @Service
@@ -25,8 +29,14 @@ class ModelService(
     //  Data Model CRUD
     // ═══════════════════════════════════════════
 
-    fun getModels(userId: Long): List<DataModelResponse> =
-        modelRepo.findAccessibleByUser(userId).map { it.toListResponse() }
+    fun getModels(userId: Long, canEdit: Boolean): List<DataModelResponse> =
+        (if (canEdit) modelRepo.findAll(Sort.by("name")) else modelRepo.findAccessibleByUser(userId)).map { it.toListResponse() }
+
+    /** Editors open every model, others their own and the published ones. */
+    fun requireOpen(id: Long, userId: Long, canEdit: Boolean) {
+        val model = modelRepo.findById(id).orElseThrow { NoSuchElementException("Model not found: $id") }
+        if (!canEdit && !model.isPublished && model.ownerId != userId) throw AccessDeniedException("No access to model $id")
+    }
 
     fun getModelDetail(id: Long): DataModelDetailResponse {
         val model = modelRepo.findById(id)
@@ -162,14 +172,14 @@ class ModelService(
     @Transactional
     fun autoImport(modelId: Long, req: AutoImportRequest): DataModelDetailResponse {
         val model = modelRepo.findById(modelId).orElseThrow { NoSuchElementException("Model not found: $modelId") }
-        val schema = schemaService.getSchema(model.datasourceId)
+        val schema = schemaService.getSchema(model.datasourceId, allSchemas = req.tableSchema != null)
 
         for (tableName in req.tableNames) {
-            val meta = schema.tables.firstOrNull { it.name == tableName } ?: continue
+            val meta = schema.tables.firstOrNull { it.name == tableName && (req.tableSchema == null || it.schema == req.tableSchema) } ?: continue
 
             // Check if table already exists
             val existing = tableRepo.findByModelIdOrderBySortOrder(modelId)
-            if (existing.any { it.tableName == tableName }) continue
+            if (existing.any { it.tableName == tableName && (it.tableSchema == null || it.tableSchema == meta.schema) }) continue
 
             val alias = tableName.take(3).lowercase() + (existing.size + 1)
             val isFirst = existing.isEmpty()
@@ -372,42 +382,19 @@ class ModelService(
         val allFields = fieldRepo.findByModelId(req.modelId)
         val relationships = relationshipRepo.findByModelIdAndIsActiveTrue(req.modelId)
 
-        val fieldMap = allFields.associateBy { it.id }
-        val tableMap = tables.associateBy { it.id }
+        val limit = req.limit.coerceIn(1, ExploreSqlBuilder.MAX_ROWS)
+        val sql = ExploreSqlBuilder(ds.type, tables, allFields, relationships)
+            .build(req.fieldIds, req.filters, req.sorts, limit)
 
-        // Resolve requested fields
-        val selectedFields = req.fieldIds.mapNotNull { fieldMap[it] }
-        if (selectedFields.isEmpty()) throw IllegalArgumentException("No valid fields selected")
-
-        // Determine which tables are needed
-        val neededTableIds = mutableSetOf<Long>()
-        selectedFields.forEach { neededTableIds.add(it.modelTableId) }
-        req.filters.forEach { f -> fieldMap[f.fieldId]?.let { neededTableIds.add(it.modelTableId) } }
-        req.sorts.forEach { s -> fieldMap[s.fieldId]?.let { neededTableIds.add(it.modelTableId) } }
-
-        // Determine primary table (FROM)
-        val primaryTable = tables.firstOrNull { it.isPrimary && it.id in neededTableIds }
-            ?: tableMap[neededTableIds.first()]
-            ?: throw IllegalArgumentException("No tables found")
-
-        // Build JOIN path using relationships (BFS from primary)
-        val joinedTableIds = mutableSetOf(primaryTable.id)
-        val joinsToApply = mutableListOf<JoinSpec>()
-        buildJoinPath(primaryTable.id, neededTableIds, joinedTableIds, relationships, tableMap, joinsToApply)
-
-        // Split fields into dimensions and measures
-        val dimensions = selectedFields.filter { it.fieldRole != "MEASURE" }
-        val measures = selectedFields.filter { it.fieldRole == "MEASURE" }
-
-        // Build SQL
-        val sql = buildExploreSql(primaryTable, dimensions, measures, joinsToApply,
-            tableMap, req.filters, req.sorts, fieldMap, req.limit)
-
-        log.info("Explore SQL:\n{}", sql)
+        log.debug("Explore SQL:\n{}", sql)
 
         // Execute
         val startTime = System.currentTimeMillis()
-        val result = connectionManager.executeQuery(ds, sql, req.limit)
+        val result = try {
+            connectionManager.executeQuery(ds, sql, limit)
+        } catch (e: SQLException) {
+            throw RuntimeException("Query execution failed: ${e.message}", e)
+        }
         val elapsed = System.currentTimeMillis() - startTime
 
         val colNames = result.columns.map { it.name }
@@ -421,159 +408,6 @@ class ModelService(
             executionMs = elapsed
         )
     }
-
-    // ═══════════════════════════════════════════
-    //  SQL Builder
-    // ═══════════════════════════════════════════
-
-    private data class JoinSpec(
-        val tableId: Long, val tableName: String, val tableSchema: String?,
-        val alias: String, val joinType: String,
-        val leftAlias: String, val leftColumn: String,
-        val rightAlias: String, val rightColumn: String
-    )
-
-    private fun buildJoinPath(
-        fromTableId: Long, neededIds: Set<Long>,
-        joinedIds: MutableSet<Long>,
-        rels: List<ModelRelationship>,
-        tableMap: Map<Long, ModelTable>,
-        result: MutableList<JoinSpec>
-    ) {
-        var changed = true
-        while (changed) {
-            changed = false
-            for (rel in rels) {
-                val leftJoined = rel.leftTableId in joinedIds
-                val rightJoined = rel.rightTableId in joinedIds
-                val leftNeeded = rel.leftTableId in neededIds
-                val rightNeeded = rel.rightTableId in neededIds
-
-                if (leftJoined && !rightJoined && rightNeeded) {
-                    val rt = tableMap[rel.rightTableId] ?: continue
-                    val lt = tableMap[rel.leftTableId] ?: continue
-                    result.add(JoinSpec(
-                        rt.id, rt.tableName, rt.tableSchema, rt.alias, rel.joinType,
-                        lt.alias, rel.leftColumn, rt.alias, rel.rightColumn
-                    ))
-                    joinedIds.add(rel.rightTableId)
-                    changed = true
-                } else if (rightJoined && !leftJoined && leftNeeded) {
-                    val lt = tableMap[rel.leftTableId] ?: continue
-                    val rt = tableMap[rel.rightTableId] ?: continue
-                    result.add(JoinSpec(
-                        lt.id, lt.tableName, lt.tableSchema, lt.alias, rel.joinType,
-                        rt.alias, rel.rightColumn, lt.alias, rel.leftColumn
-                    ))
-                    joinedIds.add(rel.leftTableId)
-                    changed = true
-                }
-            }
-        }
-    }
-
-    private fun buildExploreSql(
-        primaryTable: ModelTable,
-        dimensions: List<ModelField>,
-        measures: List<ModelField>,
-        joins: List<JoinSpec>,
-        tableMap: Map<Long, ModelTable>,
-        filters: List<ExploreFilter>,
-        sorts: List<ExploreSort>,
-        fieldMap: Map<Long, ModelField>,
-        limit: Int
-    ): String {
-        val sb = StringBuilder()
-
-        // SELECT
-        sb.append("SELECT ")
-        val selectParts = mutableListOf<String>()
-
-        dimensions.forEach { f ->
-            val table = tableMap[f.modelTableId]
-            val expr = f.expression ?: "${table?.alias}.${f.columnName}"
-            selectParts.add("$expr AS \"${f.label}\"")
-        }
-        measures.forEach { f ->
-            val table = tableMap[f.modelTableId]
-            val col = f.expression ?: "${table?.alias}.${f.columnName}"
-            val agg = f.aggregation ?: "SUM"
-            selectParts.add("$agg($col) AS \"${f.label}\"")
-        }
-
-        sb.appendLine(selectParts.joinToString(", "))
-
-        // FROM
-        val fromSchema = if (primaryTable.tableSchema != null) "${primaryTable.tableSchema}." else ""
-        val fromExpr = primaryTable.sqlExpression
-            ?: "${fromSchema}${primaryTable.tableName}"
-        sb.appendLine("FROM $fromExpr AS ${primaryTable.alias}")
-
-        // JOINs
-        joins.forEach { j ->
-            val schema = if (j.tableSchema != null) "${j.tableSchema}." else ""
-            sb.appendLine("${j.joinType} JOIN ${schema}${j.tableName} AS ${j.alias} ON ${j.leftAlias}.${j.leftColumn} = ${j.rightAlias}.${j.rightColumn}")
-        }
-
-        // WHERE
-        if (filters.isNotEmpty()) {
-            val whereParts = filters.mapNotNull { f ->
-                val field = fieldMap[f.fieldId] ?: return@mapNotNull null
-                val table = tableMap[field.modelTableId]
-                val col = field.expression ?: "${table?.alias}.${field.columnName}"
-                compileExploreFilter(col, f)
-            }
-            if (whereParts.isNotEmpty()) {
-                sb.appendLine("WHERE ${whereParts.joinToString(" AND ")}")
-            }
-        }
-
-        // GROUP BY (if there are measures)
-        if (measures.isNotEmpty() && dimensions.isNotEmpty()) {
-            val groupParts = dimensions.map { f ->
-                val table = tableMap[f.modelTableId]
-                f.expression ?: "${table?.alias}.${f.columnName}"
-            }
-            sb.appendLine("GROUP BY ${groupParts.joinToString(", ")}")
-        }
-
-        // ORDER BY
-        if (sorts.isNotEmpty()) {
-            val orderParts = sorts.mapNotNull { s ->
-                val field = fieldMap[s.fieldId] ?: return@mapNotNull null
-                "\"${field.label}\" ${s.direction}"
-            }
-            if (orderParts.isNotEmpty()) {
-                sb.appendLine("ORDER BY ${orderParts.joinToString(", ")}")
-            }
-        }
-
-        // LIMIT
-        sb.appendLine("LIMIT $limit")
-
-        return sb.toString().trim()
-    }
-
-    private fun compileExploreFilter(col: String, filter: ExploreFilter): String {
-        return when (filter.operator.uppercase()) {
-            "EQ" -> "$col = '${escapeSql(filter.value ?: "")}'"
-            "NEQ" -> "$col <> '${escapeSql(filter.value ?: "")}'"
-            "GT" -> "$col > '${escapeSql(filter.value ?: "")}'"
-            "GTE" -> "$col >= '${escapeSql(filter.value ?: "")}'"
-            "LT" -> "$col < '${escapeSql(filter.value ?: "")}'"
-            "LTE" -> "$col <= '${escapeSql(filter.value ?: "")}'"
-            "LIKE" -> "$col LIKE '${escapeSql(filter.value ?: "")}'"
-            "IN" -> {
-                val vals = (filter.values ?: emptyList()).joinToString(", ") { "'${escapeSql(it)}'" }
-                "$col IN ($vals)"
-            }
-            "IS_NULL" -> "$col IS NULL"
-            "IS_NOT_NULL" -> "$col IS NOT NULL"
-            else -> "$col = '${escapeSql(filter.value ?: "")}'"
-        }
-    }
-
-    private fun escapeSql(s: String) = s.replace("'", "''")
 
     // ═══════════════════════════════════════════
     //  Helpers

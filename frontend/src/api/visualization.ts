@@ -38,6 +38,9 @@ export interface ContainerItem {
   config: Record<string, unknown>; sortOrder: number; createdAt: string
 }
 
+export type ContainerInput = Pick<ContainerItem, 'reportId' | 'containerType' | 'childWidgetIds'> &
+  Partial<Pick<ContainerItem, 'name' | 'tabNames' | 'activeTab' | 'autoDistribute' | 'config' | 'sortOrder'>>
+
 // ═══════════════════════════════════════════
 //  API
 // ═══════════════════════════════════════════
@@ -48,7 +51,7 @@ export const vizApi = {
     api.get<AnnotationItem[]>(`/visualization/annotations/widget/${widgetId}`).then(r => r.data),
 
   getAnnotationsForWidgets: (widgetIds: number[]) =>
-    api.get<Record<number, AnnotationItem[]>>('/visualization/annotations/widgets', { params: { widgetIds } }).then(r => r.data),
+    api.get<Record<number, AnnotationItem[]>>('/visualization/annotations/widgets', { params: { widgetIds: widgetIds.join(',') } }).then(r => r.data),
 
   createAnnotation: (data: Partial<AnnotationItem> & { widgetId: number }) =>
     api.post<AnnotationItem>('/visualization/annotations', data).then(r => r.data),
@@ -64,7 +67,7 @@ export const vizApi = {
     api.get<TooltipConfigItem | null>(`/visualization/tooltips/widget/${widgetId}`).then(r => r.data),
 
   getTooltips: (widgetIds: number[]) =>
-    api.get<Record<number, TooltipConfigItem>>('/visualization/tooltips/widgets', { params: { widgetIds } }).then(r => r.data),
+    api.get<Record<number, TooltipConfigItem>>('/visualization/tooltips/widgets', { params: { widgetIds: widgetIds.join(',') } }).then(r => r.data),
 
   saveTooltip: (data: { widgetId: number; isEnabled?: boolean; showTitle?: boolean; titleField?: string; fields?: TooltipFieldDef[]; showSparkline?: boolean; sparklineField?: string; htmlTemplate?: string }) =>
     api.post<TooltipConfigItem>('/visualization/tooltips', data).then(r => r.data),
@@ -76,10 +79,10 @@ export const vizApi = {
   getContainers: (reportId: number) =>
     api.get<ContainerItem[]>(`/visualization/containers/${reportId}`).then(r => r.data),
 
-  createContainer: (data: { reportId: number; containerType: string; name?: string; childWidgetIds: number[][]; tabNames?: string[]; activeTab?: number }) =>
+  createContainer: (data: ContainerInput) =>
     api.post<ContainerItem>('/visualization/containers', data).then(r => r.data),
 
-  updateContainer: (id: number, data: { reportId: number; containerType: string; name?: string; childWidgetIds: number[][]; tabNames?: string[]; activeTab?: number }) =>
+  updateContainer: (id: number, data: ContainerInput) =>
     api.put<ContainerItem>(`/visualization/containers/${id}`, data).then(r => r.data),
 
   deleteContainer: (id: number) =>

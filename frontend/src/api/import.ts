@@ -46,7 +46,7 @@ export interface ImportSourceMappingForm {
 }
 
 export interface ImportPreviewResponse {
-  columns: string[]; rows: any[][]
+  columns: string[]; rows: unknown[][]
 }
 
 export interface ImportUploadResult {

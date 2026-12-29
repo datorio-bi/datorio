@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import NumberInput from './NumberInput'
 
 interface Props {
@@ -9,40 +9,29 @@ interface Props {
   disabled?: boolean
 }
 
-/**
- * Number-typed wrapper around NumberInput. Keeps a local string state so
- * partial decimal input ("0.") survives parent re-renders, but emits typed
- * numbers (or undefined when cleared) to the parent. Use this anywhere a
- * `number` field in chartConfig / widget metadata is edited - it inherits
- * NumberInput's locale tolerance (accepts both comma and dot, normalizes
- * to dot internally).
- */
+const parse = (text: string): number | undefined => {
+  const n = parseFloat(text)
+  return Number.isFinite(n) ? n : undefined
+}
+
+/** A number typed as text, with a comma or a dot. An unfinished "-" or "0." stays as typed. */
 export default function NumericInput({ value, onChange, ...rest }: Props) {
-  const [text, setText] = useState<string>(() => value === undefined ? '' : String(value))
-
-  useEffect(() => {
-    const parsed = text === '' ? undefined : parseFloat(text)
-    const sameAsProp =
-      (parsed === undefined && value === undefined) ||
-      (parsed !== undefined && Number.isFinite(parsed) && parsed === value)
-    if (!sameAsProp) {
-      setText(value === undefined ? '' : String(value))
-    }
-  }, [value, text])
-
+  const [text, setText] = useState(value === undefined ? '' : String(value))
+  const [seen, setSeen] = useState(value)
+  // Only a value set from outside replaces the text
+  if (value !== seen) {
+    setSeen(value)
+    if (parse(text) !== value) setText(value === undefined ? '' : String(value))
+  }
   return (
     <NumberInput
-      value={text}
-      onChange={v => {
-        setText(v)
-        if (v === '' || v === '-' || v === '.' || v === '-.') {
-          onChange(undefined)
-          return
-        }
-        const n = parseFloat(v)
-        if (Number.isFinite(n)) onChange(n)
-      }}
       {...rest}
+      value={text}
+      onChange={next => {
+        setText(next)
+        const n = parse(next)
+        if (n !== value) onChange(n)
+      }}
     />
   )
 }

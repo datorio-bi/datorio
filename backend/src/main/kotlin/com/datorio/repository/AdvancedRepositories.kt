@@ -14,21 +14,18 @@ interface CalculatedFieldRepository : JpaRepository<CalculatedField, Long> {
 interface DataAlertRepository : JpaRepository<DataAlert, Long> {
     fun findByReportId(reportId: Long): List<DataAlert>
     fun findByIsActiveTrue(): List<DataAlert>
-
-    @Query("SELECT a FROM DataAlert a WHERE a.isActive = true AND (a.lastCheckedAt IS NULL OR a.lastCheckedAt < :before)")
-    fun findDueAlerts(before: java.time.Instant): List<DataAlert>
 }
 
 interface AlertEventRepository : JpaRepository<AlertEvent, Long> {
     fun findByAlertIdOrderByCreatedAtDesc(alertId: Long, pageable: Pageable): Page<AlertEvent>
-    fun countByAlertIdAndEventType(alertId: Long, eventType: String): Long
+    fun findFirstByAlertIdAndEventTypeOrderByCreatedAtDesc(alertId: Long, eventType: String): AlertEvent?
+    fun existsByAlertIdAndEventTypeAndNotifiedTrueAndCreatedAtAfter(alertId: Long, eventType: String, after: java.time.Instant): Boolean
 }
 
 interface BookmarkRepository : JpaRepository<Bookmark, Long> {
     fun findByReportIdOrderByCreatedAtDesc(reportId: Long): List<Bookmark>
-    fun findByReportIdAndIsDefaultTrue(reportId: Long): Bookmark?
-    fun findByReportIdAndCreatedBy(reportId: Long, createdBy: Long): List<Bookmark>
+    fun findByReportIdAndIsDefaultTrue(reportId: Long): List<Bookmark>
 
-    @Query("SELECT b FROM Bookmark b WHERE b.reportId = :reportId AND (b.isShared = true OR b.createdBy = :userId) ORDER BY b.isDefault DESC, b.name")
-    fun findAccessibleBookmarks(reportId: Long, userId: Long): List<Bookmark>
+    @Query("SELECT b FROM Bookmark b WHERE b.reportId = :reportId AND (b.isShared = true OR b.createdBy IN :userIds) ORDER BY b.isDefault DESC, b.name")
+    fun findAccessibleBookmarks(reportId: Long, userIds: List<Long>): List<Bookmark>
 }

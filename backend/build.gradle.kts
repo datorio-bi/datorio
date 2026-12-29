@@ -35,7 +35,6 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("io.micrometer:micrometer-registry-prometheus")
     implementation("org.springframework.boot:spring-boot-starter-security")
-    implementation("org.springframework.boot:spring-boot-starter-cache")
 
     // ── Kotlin ──
     implementation("tools.jackson.module:jackson-module-kotlin")
@@ -87,6 +86,13 @@ dependencies {
     // jdbc:tc:postgresql in src/test/resources/application.yml when SPRING_DATASOURCE_URL is not set
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.mockito.kotlin:mockito-kotlin:6.4.0")
+}
+
+// The version for GET /health; without the time the build stays up to date when nothing changed
+springBoot {
+    buildInfo {
+        excludes.add("time")
+    }
 }
 
 tasks.withType<Test> {

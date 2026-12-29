@@ -101,6 +101,7 @@ data class SavedQueryListItem(
     val id: Long,
     val name: String,
     val description: String?,
+    val datasourceId: Long,
     val datasourceName: String,
     val queryMode: QueryMode,
     val isFavorite: Boolean,
@@ -134,7 +135,8 @@ data class SchemaInfoResponse(
     val datasourceId: Long,
     val datasourceName: String,
     val tables: List<TableMetadata>,
-    val cachedAt: String?
+    val cachedAt: String?,
+    val defaultSchema: String? = null
 )
 
 data class TableMetadata(
@@ -184,6 +186,8 @@ data class QueryExecutionFilter(
     val status: ExecutionStatus? = null,
     val from: String? = null,     // ISO datetime
     val to: String? = null,
+    val minMs: Long = 0,
+    val slowestFirst: Boolean = false,
     val page: Int = 0,
     val size: Int = 50
 )

@@ -21,17 +21,23 @@ class ModelController(
         userRepository.findByUsername(user.username)
             .orElseThrow { NoSuchElementException("User not found") }.id
 
+    private fun canEdit(user: UserDetails) = user.authorities.any { it.authority == "REPORT_EDIT" || it.authority == "SYSTEM_ADMIN" }
+
+    private fun requireOpen(id: Long, user: UserDetails) = modelService.requireOpen(id, getUserId(user), canEdit(user))
+
     // ─── Models ───
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/models")
     fun list(@AuthenticationPrincipal user: UserDetails): ResponseEntity<List<DataModelResponse>> =
-        ResponseEntity.ok(modelService.getModels(getUserId(user)))
+        ResponseEntity.ok(modelService.getModels(getUserId(user), canEdit(user)))
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/models/{id}")
-    fun detail(@PathVariable id: Long): ResponseEntity<DataModelDetailResponse> =
-        ResponseEntity.ok(modelService.getModelDetail(id))
+    fun detail(@PathVariable id: Long, @AuthenticationPrincipal user: UserDetails): ResponseEntity<DataModelDetailResponse> {
+        requireOpen(id, user)
+        return ResponseEntity.ok(modelService.getModelDetail(id))
+    }
 
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
     @PostMapping("/models")
@@ -119,8 +125,10 @@ class ModelController(
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/models/{id}/export")
-    fun exportModel(@PathVariable id: Long): ResponseEntity<ModelExportConfig> =
-        ResponseEntity.ok(modelService.exportModel(id))
+    fun exportModel(@PathVariable id: Long, @AuthenticationPrincipal user: UserDetails): ResponseEntity<ModelExportConfig> {
+        requireOpen(id, user)
+        return ResponseEntity.ok(modelService.exportModel(id))
+    }
 
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
     @PostMapping("/models/import")
@@ -145,7 +153,10 @@ class ModelController(
     @PreAuthorize("hasAuthority('QUERY_EXECUTE')")
     @PostMapping("/explore")
     fun explore(
-        @Valid @RequestBody request: ExploreRequest
-    ): ResponseEntity<ExploreResponse> =
-        ResponseEntity.ok(modelService.explore(request))
+        @Valid @RequestBody request: ExploreRequest,
+        @AuthenticationPrincipal user: UserDetails
+    ): ResponseEntity<ExploreResponse> {
+        requireOpen(request.modelId, user)
+        return ResponseEntity.ok(modelService.explore(request))
+    }
 }

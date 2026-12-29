@@ -13,6 +13,15 @@ import java.time.OffsetDateTime
 @Repository
 interface SavedQueryRepository : JpaRepository<SavedQuery, Long> {
 
+    // Only the statistics: saving the whole row would bring back the SQL read before a long execution
+    @Modifying
+    @Query("""
+        UPDATE SavedQuery q SET q.executionCount = q.executionCount + 1, q.lastExecutedAt = :at,
+            q.avgExecutionMs = CASE WHEN COALESCE(q.avgExecutionMs, 0) = 0 THEN :ms ELSE (q.avgExecutionMs + :ms) / 2 END
+        WHERE q.id = :id
+    """)
+    fun addExecution(@Param("id") id: Long, @Param("ms") ms: Long, @Param("at") at: OffsetDateTime)
+
     fun findByDatasourceId(datasourceId: Long): List<SavedQuery>
 
     fun findByCreatedById(userId: Long): List<SavedQuery>
@@ -23,6 +32,8 @@ interface SavedQueryRepository : JpaRepository<SavedQuery, Long> {
 
     @Query("SELECT q FROM SavedQuery q WHERE LOWER(q.name) LIKE LOWER(CONCAT('%', :term, '%'))")
     fun search(@Param("term") term: String): List<SavedQuery>
+
+    fun findByNameContainingIgnoreCaseOrDescriptionContainingIgnoreCase(name: String, description: String): List<SavedQuery>
 
     @Query("""
         SELECT q FROM SavedQuery q 
@@ -47,28 +58,6 @@ interface QueryVersionRepository : JpaRepository<QueryVersion, Long> {
 }
 
 @Repository
-interface SchemaCacheRepository : JpaRepository<SchemaCache, Long> {
-
-    fun findByDatasourceId(datasourceId: Long): List<SchemaCache>
-
-    fun findByDatasourceIdAndSchemaNameAndTableName(
-        datasourceId: Long, schemaName: String?, tableName: String
-    ): SchemaCache?
-
-    // One DELETE run at once: a derived delete removes the rows only at the commit, after the new rows
-    // of the refresh were inserted, and the unique key on (datasource, schema, table) refused them
-    @Modifying
-    @Query("DELETE FROM SchemaCache s WHERE s.datasource.id = :dsId")
-    fun deleteByDatasourceId(@Param("dsId") datasourceId: Long)
-
-    @Query("SELECT s FROM SchemaCache s WHERE s.datasource.id = :dsId AND s.cachedAt > :since")
-    fun findFreshCache(
-        @Param("dsId") datasourceId: Long,
-        @Param("since") since: OffsetDateTime
-    ): List<SchemaCache>
-}
-
-@Repository
 interface QueryExecutionRepository : JpaRepository<QueryExecution, Long> {
 
     fun findByUserIdOrderByCreatedAtDesc(userId: Long, pageable: Pageable): Page<QueryExecution>
@@ -80,16 +69,16 @@ interface QueryExecutionRepository : JpaRepository<QueryExecution, Long> {
         WHERE (:userId IS NULL OR e.user.id = :userId)
         AND (:dsId IS NULL OR e.datasource.id = :dsId)
         AND (:status IS NULL OR e.status = :status)
-        AND (:from IS NULL OR e.createdAt >= :from)
-        AND (:to IS NULL OR e.createdAt <= :to)
-        ORDER BY e.createdAt DESC
+        AND e.createdAt >= :from AND e.createdAt <= :to
+        AND COALESCE(e.executionMs, 0) >= :minMs
     """)
     fun findFiltered(
         @Param("userId") userId: Long?,
         @Param("dsId") datasourceId: Long?,
         @Param("status") status: ExecutionStatus?,
-        @Param("from") from: OffsetDateTime?,
-        @Param("to") to: OffsetDateTime?,
+        @Param("from") from: OffsetDateTime,
+        @Param("to") to: OffsetDateTime,
+        @Param("minMs") minMs: Long,
         pageable: Pageable
     ): Page<QueryExecution>
 

@@ -80,11 +80,15 @@ export interface ExploreResult {
 //  API
 // ═══════════════════════════════════════════
 
-export const modelingApi = {
-  // Schema (for auto-import)
-  getSchema: (datasourceId: number) =>
-    api.get<{ tables: { name: string; schema: string; columns: { name: string; type: string }[] }[] }>(`/schema/datasources/${datasourceId}`).then(r => r.data),
+// An update replaces the whole field, so every value has to be sent
+export interface ModelFieldRequest {
+  label: string
+  columnName?: string | null; fieldRole?: string; description?: string | null
+  dataType?: string | null; aggregation?: string | null; expression?: string | null
+  format?: string | null; hidden?: boolean; sortOrder?: number
+}
 
+export const modelingApi = {
   // Models
   listModels: () =>
     api.get<DataModelItem[]>('/modeling/models').then(r => r.data),
@@ -109,10 +113,10 @@ export const modelingApi = {
     api.delete(`/modeling/tables/${tableId}`),
 
   // Fields
-  addField: (tableId: number, data: { columnName?: string; fieldRole?: string; label: string; dataType?: string; aggregation?: string; expression?: string }) =>
+  addField: (tableId: number, data: ModelFieldRequest) =>
     api.post<ModelFieldItem>(`/modeling/tables/${tableId}/fields`, data).then(r => r.data),
 
-  updateField: (fieldId: number, data: { columnName?: string; fieldRole?: string; label: string; dataType?: string; aggregation?: string; expression?: string; hidden?: boolean }) =>
+  updateField: (fieldId: number, data: ModelFieldRequest) =>
     api.put<ModelFieldItem>(`/modeling/fields/${fieldId}`, data).then(r => r.data),
 
   removeField: (fieldId: number) =>

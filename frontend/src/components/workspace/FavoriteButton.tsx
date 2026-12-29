@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { workspaceApi } from '@/api/workspace'
 import { Star } from 'lucide-react'
 import clsx from 'clsx'
+import { toastApiError } from '@/components/common/apiError'
 
 // Batch pending checks: group multiple FavoriteButton mounts into one API call
 const pendingChecks: Map<string, { ids: Set<number>; callbacks: Map<number, (isFav: boolean) => void> }> = new Map()
@@ -56,13 +57,19 @@ export default function FavoriteButton({ objectType, objectId, className, size =
     try {
       const result = await workspaceApi.toggleFavorite(objectType, objectId)
       setIsFav(result.isFavorite)
-    } catch { /* ignore */ }
-    finally { setLoading(false) }
+    } catch (e) {
+      toastApiError(e, t('common.operation_failed'))
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
     <button
+      type="button"
       onClick={toggle}
+      aria-pressed={isFav}
+      aria-label={isFav ? t('workspace.remove_favorite') : t('workspace.add_favorite')}
       className={clsx(
         'p-1 rounded-sm transition-colors',
         isFav

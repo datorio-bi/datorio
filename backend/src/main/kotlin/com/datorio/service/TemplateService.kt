@@ -31,6 +31,7 @@ class TemplateService(
     //  Template Gallery
     // ═══════════════════════════════════════════
 
+    @Transactional(readOnly = true)
     fun listTemplates(category: String?, pageable: Pageable): List<TemplateListItem> {
         val page = if (category != null) {
             reportRepo.findByIsTemplateTrueAndTemplateCategory(category, pageable)

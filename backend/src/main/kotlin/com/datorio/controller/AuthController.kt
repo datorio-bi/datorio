@@ -3,7 +3,9 @@ package com.datorio.controller
 import com.datorio.model.dto.*
 import com.datorio.service.AuthService
 import jakarta.validation.Valid
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.info.BuildProperties
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -11,13 +13,13 @@ import org.springframework.security.core.userdetails.UserDetails
 import org.springframework.web.bind.annotation.*
 
 @RestController
-class HealthController {
+class HealthController(private val buildProperties: ObjectProvider<BuildProperties>) {
 
     @GetMapping("/health")
     fun health(): Map<String, Any> = mapOf(
         "status" to "UP",
         "service" to "Datorio",
-        "version" to "1.0.0",
+        "version" to (buildProperties.ifAvailable?.version ?: "dev"),
         "timestamp" to java.time.OffsetDateTime.now().toString()
     )
 }

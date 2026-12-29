@@ -117,13 +117,13 @@ export const controlsApi = {
 
   saveParameterControl: (data: {
     reportId: number; parameterName: string; controlType: string;
-    datasourceId?: number; optionsQuery?: string;
-    sliderMin?: number; sliderMax?: number; sliderStep?: number;
+    datasourceId?: number | null; optionsQuery?: string | null;
+    sliderMin?: number | null; sliderMax?: number | null; sliderStep?: number | null;
     config?: Record<string, unknown>; sortOrder?: number
   }) => api.post<ParameterControlConfig>('/controls/parameters', data).then(r => r.data),
 
   deleteParameterControl: (reportId: number, parameterName: string) =>
-    api.delete(`/controls/parameters/${reportId}/${parameterName}`),
+    api.delete(`/controls/parameters/${reportId}/${encodeURIComponent(parameterName)}`),
 
   loadOptions: (reportId: number, parameterName: string, parentValues?: Record<string, string>) =>
     api.get<{ parameterName: string; options: string[]; hasMore: boolean; columnName: string | null }>(

@@ -96,6 +96,7 @@ export function buildAnnotationOptions(annotations: AnnotationItem[]) {
 
   if (markLine.length > 0) {
     result.markLine = {
+      animation: false,
       silent: true,
       symbol: 'none',
       data: markLine,
@@ -131,5 +132,10 @@ export function mergeAnnotationsIntoOption(option: any, annotations: AnnotationI
     ...(annotOpts.markArea ? { markArea: annotOpts.markArea } : {}),
   }
 
-  return { ...option, series }
+  // A label at the right end of a line stands outside the plot
+  const endLabels = annotations.filter(a => a.isVisible && a.label && a.annotationType !== 'BAND' && a.axis !== 'x' && (a.position || 'end') === 'end')
+  const hasRightAxis = Array.isArray(option.yAxis) && option.yAxis.length > 1
+  if (endLabels.length === 0 || !option.grid || hasRightAxis) return { ...option, series }
+  const right = Math.max(...endLabels.map(a => Math.min(24, a.label!.length) * (a.fontSize || 12) * 0.6)) + 12
+  return { ...option, series, grid: { ...option.grid, right } }
 }

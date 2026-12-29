@@ -114,6 +114,7 @@ class ScriptService(
         val code: String
         val scriptId: Long?
         val scriptName: String?
+        var savedLibraries = emptyList<Long>()
 
         if (request.scriptId != null) {
             val script = scriptRepo.findById(request.scriptId)
@@ -121,6 +122,7 @@ class ScriptService(
             code = script.code
             scriptId = script.id
             scriptName = script.name
+            savedLibraries = librariesOf(script)
         } else if (!request.code.isNullOrBlank()) {
             code = request.code
             scriptId = null
@@ -128,14 +130,6 @@ class ScriptService(
         } else {
             throw IllegalArgumentException("Either scriptId or code must be provided")
         }
-
-        // Load library scripts
-        val libraryCode = if (request.libraries.isNotEmpty()) {
-            val libs = scriptRepo.findAllById(request.libraries)
-                .filter { it.isActive && it.isLibrary }
-                .sortedBy { it.id }
-            libs.joinToString("\n\n") { "// Library: ${it.name}\n${it.code}" }
-        } else null
 
         // Build data input
         val dataInput = request.input?.let {
@@ -147,7 +141,7 @@ class ScriptService(
         }
 
         // Execute
-        val result = scriptEngine.execute(code, dataInput, libraryCode, username)
+        val result = scriptEngine.execute(code, dataInput, libraryCode(request.libraries ?: savedLibraries), username)
 
         // Log execution
         val execution = ScriptExecution(
@@ -169,7 +163,8 @@ class ScriptService(
             rows = result.rows,
             logs = result.logs,
             executionMs = result.executionMs,
-            status = execStatus(result)
+            status = execStatus(result),
+            error = result.error
         )
     }
 
@@ -180,47 +175,38 @@ class ScriptService(
     }
 
     /**
-     * Execute a transform script on widget data (called from ReportRenderService).
+     * The rows of a widget changed by its script (chartConfig.transformScriptId). A script that failed or
+     * returned no rows is an error of the widget: the untouched data would look like a result.
      */
-    fun executeTransform(
-        scriptId: Long,
-        columns: List<String>,
-        rows: List<List<Any?>>,
-        parameters: Map<String, Any?>,
-        username: String
-    ): Pair<List<String>, List<List<Any?>>> {
-        val script = scriptRepo.findById(scriptId)
-            .orElseThrow { IllegalArgumentException("Transform script not found: $scriptId") }
-
-        if (!script.isActive) {
-            log.warn("Transform script {} is inactive, skipping", scriptId)
-            return Pair(columns, rows)
+    fun transform(scriptId: Long, data: WidgetData, parameters: Map<String, Any?>, username: String): WidgetData {
+        val script = scriptRepo.findById(scriptId).filter { it.isActive }
+            .orElseThrow { NoSuchElementException("Transformation script not found: $scriptId") }
+        val input = ScriptEngine.DataInput(data.columns, data.rows.map { row -> data.columns.map { row[it] } }, parameters)
+        val result = scriptEngine.execute(script.code, input, libraryCode(librariesOf(script)), username)
+        val error = result.error ?: if (result.columns == null || result.rows == null) "it returned no rows" else null
+        if (error != null) {
+            // Successful runs are not recorded: there is one for every opening of the report
+            executionRepo.save(ScriptExecution(
+                scriptId = script.id, scriptName = script.name, contextType = "WIDGET", status = execStatus(result),
+                executionMs = result.executionMs, inputRows = data.rows.size, errorMessage = error, executedBy = username
+            ))
+            throw IllegalArgumentException("Script '${script.name}': $error")
         }
-
-        val input = ScriptEngine.DataInput(columns, rows, parameters)
-        val result = scriptEngine.execute(script.code, input, username = username)
-
-        // Log
-        val execution = ScriptExecution(
-            scriptId = script.id,
-            scriptName = script.name,
-            contextType = "WIDGET",
-            status = execStatus(result),
-            executionMs = result.executionMs,
-            inputRows = rows.size,
-            outputRows = result.rows?.size,
-            errorMessage = result.error,
-            executedBy = username
+        val columns = result.columns!!
+        return data.copy(
+            columns = columns, rows = result.rows!!.map { columns.zip(it).toMap() }, rowCount = result.rows.size,
+            executionMs = data.executionMs + result.executionMs
         )
-        executionRepo.save(execution)
-
-        return if (result.success && result.columns != null && result.rows != null) {
-            Pair(result.columns, result.rows)
-        } else {
-            log.warn("Transform script {} failed: {}, using original data", scriptId, result.error)
-            Pair(columns, rows)
-        }
     }
+
+    /** Library scripts that the script is saved with. */
+    private fun librariesOf(script: Script): List<Long> =
+        (parseConfig(script.config)["libraries"] as? List<*>).orEmpty().mapNotNull { (it as? Number)?.toLong() }
+
+    private fun libraryCode(ids: List<Long>): String? =
+        if (ids.isEmpty()) null
+        else scriptRepo.findAllById(ids).filter { it.isActive && it.isLibrary }.sortedBy { it.id }
+            .joinToString("\n\n") { "// Library: ${it.name}\n${it.code}" }
 
     /**
      * Get execution history for a script.

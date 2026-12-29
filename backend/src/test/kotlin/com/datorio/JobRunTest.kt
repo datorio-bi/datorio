@@ -32,7 +32,7 @@ class JobRunTest {
 
         private val params = listOf(
             param("campaign_code", ParamType.STRING, order = 0),
-            param("networks", ParamType.MULTI_SELECT, "RBT", order = 1),
+            param("networks", ParamType.MULTI_SELECT, "North", order = 1),
             param("sms_pct", ParamType.NUMBER, "30", order = 2),
             param("sms_cost", ParamType.NUMBER, "7.52", order = 3),
             param("calc_date", ParamType.DATE, "__today__", order = 4),
@@ -50,9 +50,9 @@ class JobRunTest {
 
         @Test
         fun `types values and applies report defaults`() {
-            val conf = build(mapOf("campaign_code" to " CB1 ", "networks" to "RBT, Leran", "sms_pct" to 25.0, "dry" to "true"))
+            val conf = build(mapOf("campaign_code" to " CB1 ", "networks" to "North, South", "sms_pct" to 25.0, "dry" to "true"))
             assertEquals("CB1", conf["campaign_code"])
-            assertEquals(listOf("RBT", "Leran"), conf["networks"])
+            assertEquals(listOf("North", "South"), conf["networks"])
             assertEquals(25L, conf["sms_pct"])
             assertEquals(7.52, conf["sms_cost"])
             assertEquals("2026-10-26", conf["calc_date"])
@@ -130,7 +130,7 @@ class JobRunTest {
         fun `logs in once and triggers with logical_date null`() {
             val url = start({ 200 }, """{"dag_run_id": "manual__1", "state": "queued"}""")
             val client = AirflowClient(url, "svc", "secret", 5)
-            val run = client.triggerDagRun("build_x", mapOf("networks" to listOf("RBT")), "note")
+            val run = client.triggerDagRun("build_x", mapOf("networks" to listOf("North")), "note")
             client.triggerDagRun("build_x", emptyMap())
             assertEquals(DagRunInfo("manual__1", "queued"), run)
             assertEquals(1, tokens.size)
@@ -139,7 +139,7 @@ class JobRunTest {
             assertEquals("Bearer t1", auth)
             val sent: Map<String, Any?> = mapper.readValue(body)
             assertTrue(sent.containsKey("logical_date") && sent["logical_date"] == null)
-            assertEquals(mapOf("networks" to listOf("RBT")), sent["conf"])
+            assertEquals(mapOf("networks" to listOf("North")), sent["conf"])
             // No h2c upgrade: the uvicorn server of Airflow loses the body of such a request.
             assertEquals(listOf<String?>(null, null, null), upgrades.toList())
         }

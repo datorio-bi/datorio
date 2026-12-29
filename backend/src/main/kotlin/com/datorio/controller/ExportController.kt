@@ -3,8 +3,7 @@ package com.datorio.controller
 import com.datorio.model.dto.*
 import com.datorio.service.ExportService
 import com.datorio.service.EmailService
-import com.datorio.repository.UserRepository
-import com.datorio.service.ObjectPermissionService
+import com.datorio.service.ReportAccess
 import org.springframework.http.*
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.Authentication
@@ -15,16 +14,8 @@ import org.springframework.web.bind.annotation.*
 class ExportController(
     private val exportService: ExportService,
     private val emailService: EmailService,
-    private val userRepository: UserRepository,
-    private val objectPermissionService: ObjectPermissionService
+    private val reportAccess: ReportAccess
 ) {
-    /** Same rule as opening the report: editors and admins export every report, others the ones shared with them. */
-    private fun canOpen(reportId: Long, auth: Authentication): Boolean {
-        if (auth.authorities.any { it.authority in listOf("REPORT_EDIT", "SYSTEM_ADMIN") }) return true
-        val userId = userRepository.findByUsername(auth.name).map { it.id }.orElse(0L)
-        return objectPermissionService.canAccess("REPORT", reportId, userId)
-    }
-
     /**
      * Export report directly (streaming download).
      */
@@ -35,7 +26,7 @@ class ExportController(
         @RequestBody request: ExportRequest,
         auth: Authentication
     ): ResponseEntity<ByteArray> {
-        if (!canOpen(reportId, auth)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
+        reportAccess.requireOpen(reportId, auth)
         val (bytes, filename) = exportService.exportReport(reportId, request, auth.name)
 
         val contentType = when (request.format.uppercase()) {
@@ -47,7 +38,7 @@ class ExportController(
 
         return ResponseEntity.ok()
             .contentType(contentType)
-            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"$filename\"")
+            .header(HttpHeaders.CONTENT_DISPOSITION, attachment(filename))
             .header(HttpHeaders.CONTENT_LENGTH, bytes.size.toString())
             .body(bytes)
     }
@@ -62,8 +53,8 @@ class ExportController(
         @RequestBody request: ExportRequest,
         auth: Authentication
     ): ResponseEntity<ExportStatusResponse> {
-        if (!canOpen(reportId, auth)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
-        return ResponseEntity.ok(exportService.exportAndSave(reportId, request, auth.name))
+        reportAccess.requireOpen(reportId, auth)
+        return ResponseEntity.ok(exportService.exportAndSave(reportId, request, auth.name, reportAccess.userId(auth).takeIf { it > 0 }))
     }
 
     /**
@@ -71,7 +62,9 @@ class ExportController(
      */
     @GetMapping("/download/{snapshotId}")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun downloadExport(@PathVariable snapshotId: Long): ResponseEntity<ByteArray> {
+    fun downloadExport(@PathVariable snapshotId: Long, auth: Authentication): ResponseEntity<ByteArray> {
+        val reportId = exportService.reportOfExport(snapshotId) ?: return ResponseEntity.notFound().build()
+        reportAccess.requireOpen(reportId, auth)
         val result = exportService.getExportFile(snapshotId)
             ?: return ResponseEntity.notFound().build()
 
@@ -79,7 +72,7 @@ class ExportController(
 
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType(contentType))
-            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"$filename\"")
+            .header(HttpHeaders.CONTENT_DISPOSITION, attachment(filename))
             .body(bytes)
     }
 
@@ -93,8 +86,12 @@ class ExportController(
         @RequestBody request: EmailDeliveryRequest,
         auth: Authentication
     ): ResponseEntity<EmailDeliveryResponse> {
-        if (!canOpen(reportId, auth)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
+        reportAccess.requireOpen(reportId, auth)
         val emailRequest = request.copy(reportId = reportId)
         return ResponseEntity.ok(emailService.sendReportEmail(emailRequest, auth.name))
     }
+
+    /** The name in both forms: file names with letters outside ASCII need filename*. */
+    private fun attachment(filename: String): String =
+        ContentDisposition.attachment().filename(filename, Charsets.UTF_8).build().toString()
 }

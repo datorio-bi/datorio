@@ -22,7 +22,7 @@ class PerformanceController(
     // ── Cache Management ──
 
     @GetMapping("/cache/stats")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAuthority('SYSTEM_ADMIN')")
     fun getCacheStats(): CacheStatsDto {
         val stats = cacheService.getStats()
         return CacheStatsDto(
@@ -37,21 +37,21 @@ class PerformanceController(
     }
 
     @PostMapping("/cache/invalidate")
-    @PreAuthorize("hasAuthority('REPORT_EDIT')")
+    @PreAuthorize("hasAuthority('SYSTEM_ADMIN')")
     fun invalidateCache(): ResponseEntity<Map<String, String>> {
         cacheService.invalidateAll()
         return ResponseEntity.ok(mapOf("message" to "Cache cleared"))
     }
 
     @PostMapping("/cache/invalidate/datasource/{id}")
-    @PreAuthorize("hasAuthority('REPORT_EDIT')")
+    @PreAuthorize("hasAuthority('SYSTEM_ADMIN')")
     fun invalidateDatasourceCache(@PathVariable id: Long): ResponseEntity<Map<String, String>> {
         cacheService.invalidateByDatasource(id)
         return ResponseEntity.ok(mapOf("message" to "Cache cleared for datasource $id"))
     }
 
     @PostMapping("/cache/toggle")
-    @PreAuthorize("hasAuthority('REPORT_EDIT')")
+    @PreAuthorize("hasAuthority('SYSTEM_ADMIN')")
     fun toggleCache(@RequestParam enabled: Boolean): ResponseEntity<Map<String, Any>> {
         cacheService.setEnabled(enabled)
         return ResponseEntity.ok(mapOf("enabled" to enabled, "message" to "Cache ${if (enabled) "enabled" else "disabled"}"))
@@ -60,43 +60,30 @@ class PerformanceController(
     // ── Connection Pool Stats ──
 
     @GetMapping("/pools")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun getPoolStats(): List<PoolStatsDto> {
-        val datasources = dataSourceRepository.findAll()
-        return datasources.mapNotNull { ds ->
-            try {
-                val pool = connectionManager.getPool(ds)
-                val hikariPool = pool.hikariPoolMXBean ?: return@mapNotNull null
-                PoolStatsDto(
-                    datasourceId = ds.id,
-                    datasourceName = ds.name,
-                    activeConnections = hikariPool.activeConnections,
-                    idleConnections = hikariPool.idleConnections,
-                    totalConnections = hikariPool.totalConnections,
-                    maxPoolSize = pool.maximumPoolSize,
-                    waitingThreads = hikariPool.threadsAwaitingConnection
-                )
-            } catch (_: Exception) { null }
-        }
+    @PreAuthorize("hasAuthority('SYSTEM_ADMIN')")
+    fun getPoolStats(): List<PoolStatsDto> = poolStats()
+
+    // Only the pools already open: asking for the others would connect to every data source
+    private fun poolStats(): List<PoolStatsDto> = dataSourceRepository.findAll().mapNotNull { ds ->
+        val pool = connectionManager.openPool(ds.id) ?: return@mapNotNull null
+        val state = pool.hikariPoolMXBean ?: return@mapNotNull null
+        PoolStatsDto(
+            datasourceId = ds.id,
+            datasourceName = ds.name,
+            activeConnections = state.activeConnections,
+            idleConnections = state.idleConnections,
+            totalConnections = state.totalConnections,
+            maxPoolSize = pool.maximumPoolSize,
+            waitingThreads = state.threadsAwaitingConnection
+        )
     }
 
     // ── System Health ──
 
     @GetMapping("/health")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAuthority('SYSTEM_ADMIN')")
     fun getSystemHealth(): SystemHealthDto {
         val cacheStats = cacheService.getStats()
-        val pools = try {
-            val datasources = dataSourceRepository.findAll()
-            datasources.mapNotNull { ds ->
-                try {
-                    val pool = connectionManager.getPool(ds)
-                    val hp = pool.hikariPoolMXBean ?: return@mapNotNull null
-                    PoolStatsDto(ds.id, ds.name, hp.activeConnections, hp.idleConnections,
-                        hp.totalConnections, pool.maximumPoolSize, hp.threadsAwaitingConnection)
-                } catch (_: Exception) { null }
-            }
-        } catch (_: Exception) { emptyList() }
 
         val runtime = Runtime.getRuntime()
         val uptime = ManagementFactory.getRuntimeMXBean().uptime
@@ -109,7 +96,7 @@ class PerformanceController(
                 cacheStats.evictionCount, cacheStats.entryCount, cacheStats.estimatedSizeBytes,
                 cacheService.isEnabled()
             ),
-            connectionPools = pools,
+            connectionPools = poolStats(),
             jvmHeapUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024),
             jvmHeapMaxMb = runtime.maxMemory() / (1024 * 1024),
             uptime = "${hours}h ${minutes}m"
@@ -119,7 +106,7 @@ class PerformanceController(
     // ── Query Optimization ──
 
     @PostMapping("/explain")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAuthority('QUERY_EXECUTE')")
     fun explain(@RequestBody request: ExplainRequest): ExplainResponse {
         val plan = optimizationService.explain(request.datasourceId, request.sql)
         return ExplainResponse(
@@ -132,7 +119,7 @@ class PerformanceController(
     }
 
     @PostMapping("/analyze")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAuthority('QUERY_EXECUTE')")
     fun quickAnalyze(@RequestBody request: QuickAnalysisRequest): List<String> {
         return optimizationService.quickAnalysis(request.sql)
     }

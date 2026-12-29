@@ -9,18 +9,23 @@
  */
 
 import { formatLocale } from '@/utils/formatLocale'
+import { escapeHtml } from '@/utils/sanitizeHtml'
+import { toNumber } from '@/utils/toFiniteNumber'
 
-type ColorStop = { at: number; color: string }
-type ColorMode = 'step' | 'gradient'
+/** Series colours of the app, those of ECharts 5; the ECharts 6 theme brings another palette */
+export const SERIES_PALETTE = ['#5470c6', '#91cc75', '#fac858', '#ee6666', '#73c0de', '#3ba272', '#fc8452', '#9a60b4', '#ea7ccc']
+
+export type ColorStop = { at: number; color: string }
+export type ColorMode = 'step' | 'gradient'
 // Loose ECharts series shape - chart code passes through to ECharts which
 // validates everything anyway. Keyed access is unavoidable here.
 type SeriesPatch = Record<string, unknown>
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Color picking (shared with KpiCard logic; identical algorithm)
+// Color picking, shared by the charts, the number card and the table
 // ─────────────────────────────────────────────────────────────────────────────
 
-function hexToRgb(hex: string): [number, number, number] | null {
+export function hexToRgb(hex: string): [number, number, number] | null {
   const h = hex.replace('#', '').trim()
   if (h.length !== 6 && h.length !== 3) return null
   const full = h.length === 3 ? h.split('').map(c => c + c).join('') : h
@@ -83,6 +88,7 @@ export function buildThresholdMarkLine(
   if (lines.length === 0 || chartType === 'pie') return undefined
   return {
     markLine: {
+      animation: false,
       symbol: ['none', 'none'],
       silent: true,
       data: lines.map(t => ({
@@ -108,13 +114,14 @@ export function buildThresholdMarkLine(
 export function buildMarkMinMaxData(
   config: Record<string, unknown>,
   chartType: string,
+  labels: { min: string; max: string },
 ): Array<Record<string, unknown>> {
   const m = config.markMinMax as boolean | { min?: boolean; max?: boolean } | undefined
   if (!m || (chartType !== 'line' && chartType !== 'bar')) return []
   const flags = typeof m === 'boolean' ? { min: true, max: true } : m
   const out: Array<Record<string, unknown>> = []
-  if (flags.max) out.push({ type: 'max', name: 'Max' })
-  if (flags.min) out.push({ type: 'min', name: 'Min' })
+  if (flags.max) out.push({ type: 'max', name: labels.max })
+  if (flags.min) out.push({ type: 'min', name: labels.min })
   return out
 }
 
@@ -137,7 +144,9 @@ export function buildHighlightLastData(
   const stops = Array.isArray(hl.colorStops) ? hl.colorStops : []
   const mode: ColorMode = hl.colorMode === 'gradient' ? 'gradient' : 'step'
   const size = Number(hl.size) > 0 ? Number(hl.size) : 12
-  const lastValue = Number(rows[rows.length - 1][mainSeriesCol])
+  const lastNumber = toNumber(rows[rows.length - 1][mainSeriesCol])
+  if (lastNumber === null && config.nullHandling === 'gap') return undefined
+  const lastValue = lastNumber ?? 0
   const color = stops.length > 0 ? pickThresholdColor(lastValue, stops, mode) : undefined
   return {
     coord: [lastCategory, lastValue],
@@ -158,8 +167,9 @@ export function buildMarkPointPatch(
   rows: Array<Record<string, unknown>>,
   mainSeriesCol: string | undefined,
   lastCategory: unknown,
+  labels: { min: string; max: string },
 ): SeriesPatch | undefined {
-  const minMax = buildMarkMinMaxData(config, chartType)
+  const minMax = buildMarkMinMaxData(config, chartType, labels)
   const last = buildHighlightLastData(config, chartType, rows, mainSeriesCol, lastCategory)
   const data: Array<Record<string, unknown>> = [...minMax, ...(last ? [last] : [])]
   if (data.length === 0) return undefined
@@ -239,9 +249,9 @@ export function buildDeltaGraphic(
   if (!ann || chartType !== 'line' || rows.length < 2) return undefined
   const valField = ann.valueField && seriesCols.includes(ann.valueField) ? ann.valueField : seriesCols[0]
   if (!valField) return undefined
-  const last = Number(rows[rows.length - 1][valField])
-  const prev = Number(rows[rows.length - 2][valField])
-  if (!Number.isFinite(last) || !Number.isFinite(prev) || prev === 0) return undefined
+  const last = toNumber(rows[rows.length - 1][valField])
+  const prev = toNumber(rows[rows.length - 2][valField])
+  if (last === null || !prev) return undefined
   const deltaPct = ((last - prev) / Math.abs(prev)) * 100
   const arrow = deltaPct > 0 ? '▲' : deltaPct < 0 ? '▼' : '→'
   const color = deltaPct > 0 ? '#22c55e' : deltaPct < 0 ? '#ef4444' : '#94a3b8'
@@ -361,6 +371,33 @@ export function buildPieRadius(donut: boolean): string | [string, string] {
   return donut ? ['40%', '70%'] : '70%'
 }
 
+/**
+ * The columns of a row put into a chart element, for tooltips and clicks, with the row itself.
+ * ECharts takes `tooltip` of an element as markup, so a column of this name is escaped.
+ */
+export function rowOption(row: Record<string, unknown>): Record<string, unknown> {
+  return { ...row, ...('tooltip' in row ? { tooltip: escapeHtml(row.tooltip) } : {}), sourceRow: row }
+}
+
+/** Fades the elements of a chart whose row has another value in the column; as it is when none has this one */
+export function highlightItems(series: SeriesPatch[], field: string | undefined, value: unknown): SeriesPatch[] {
+  if (!field || value === undefined) return series
+  const matches = (item: unknown) => {
+    const row = (item as { sourceRow?: Record<string, unknown> } | null)?.sourceRow
+    return !!row && field in row && String(row[field] ?? '') === String(value ?? '')
+  }
+  const elements = (s: SeriesPatch) => Array.isArray(s.data) ? (s.data as unknown[]) : []
+  if (!series.some(s => elements(s).some(matches))) return series
+  return series.map(s => !elements(s).some(matches) ? s : {
+    ...s,
+    data: elements(s).map(item => {
+      if (matches(item)) return s.type === 'line' ? { ...(item as SeriesPatch), symbolSize: 10 } : item
+      const { itemStyle } = item as { itemStyle?: SeriesPatch }
+      return { ...(item as SeriesPatch), itemStyle: { ...itemStyle, opacity: 0.25 } }
+    }),
+  })
+}
+
 export function buildPieData(
   rows: Array<Record<string, unknown>>,
   categoryCol: string,
@@ -371,7 +408,7 @@ export function buildPieData(
     const name = String(r[categoryCol] ?? '')
     const value = r[valueCol] ?? 0
     const color = colorsMap?.[name]
-    return color ? { ...r, name, value, itemStyle: { color } } : { ...r, name, value }
+    return { ...rowOption(r), name, value, ...(color ? { itemStyle: { color } } : {}) }
   })
 }
 

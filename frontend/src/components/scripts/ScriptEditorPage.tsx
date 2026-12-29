@@ -1,445 +1,316 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Code2, Play, Save, Plus, Trash2, BookOpen, CheckCircle2, XCircle } from 'lucide-react'
+import { BookOpen, Code2, Copy, Play, Plus, Save, Trash2 } from 'lucide-react'
+import clsx from 'clsx'
+import toast from 'react-hot-toast'
 import { scriptApi } from '@/api/scripts'
-import type { Script, ScriptSummary, ScriptExecuteResponse } from '@/types'
+import type { ScriptExecuteResponse, ScriptExecution, ScriptSummary } from '@/types'
+import { usePermissions } from '@/components/auth/usePermissions'
 import LoadingSpinner from '@/components/common/LoadingSpinner'
 import EmptyState from '@/components/common/EmptyState'
-import toast from 'react-hot-toast'
+import ErrorState from '@/components/common/ErrorState'
+import PageHeader from '@/components/common/PageHeader'
+import Tabs from '@/components/common/Tabs'
+import { apiErrorMessage, toastApiError } from '@/components/common/apiError'
+import { confirmDialog } from '@/components/common/confirmStore'
+import { formatDateTime, formatNumber } from '@/components/common/dates'
+import { useUnsavedGuard } from '@/components/common/useUnsavedGuard'
+import JsCodeEditor from './JsCodeEditor'
+import ScriptResult from './ScriptResult'
+import { parseInput, SAMPLE_INPUT, sampleCode, SCRIPT_TYPES, type ScriptType } from './samples'
 
-const SCRIPT_TYPES = [
-  { value: 'TRANSFORM', label: 'Data Transform', desc: 'Pre/post-process query results' },
-  { value: 'FORMAT', label: 'Conditional Format', desc: 'Dynamic cell/row styling' },
-  { value: 'EVENT', label: 'Event Handler', desc: 'Chart onClick, onRender hooks' },
-  { value: 'LIBRARY', label: 'Library', desc: 'Reusable helper functions' },
-]
-
-const SAMPLE_SCRIPTS: Record<string, string> = {
-  TRANSFORM: `// Transform data: filter, map, aggregate
-// 'data' is an array of objects (from query results)
-// Call setOutput(newData) to return transformed data
-
-var filtered = data.filter(function(row) {
-  return row.amount > 100;
-});
-
-// Sort by amount descending
-filtered.sort(function(a, b) {
-  return b.amount - a.amount;
-});
-
-setOutput(filtered);`,
-
-  FORMAT: `// Conditional formatting
-// Return an array of style objects per row
-var styles = data.map(function(row) {
-  if (row.status === 'ERROR') return { color: '#ef4444', fontWeight: 'bold' };
-  if (row.amount > 1000) return { color: '#22c55e' };
-  return {};
-});
-setOutput(styles);`,
-
-  EVENT: `// Chart event handler
-// 'event' contains: { type, dataIndex, seriesName, value, name }
-// 'params' contains report parameters
-
-console.log('Clicked:', event.name, event.value);
-
-// Example: set report parameter based on click
-// report.setParameter('selectedItem', event.name);`,
-
-  LIBRARY: `// Reusable helper functions
-// This code is prepended to other scripts that include this library
-
-function formatCurrency(value, currency) {
-  currency = currency || 'USD';
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency', currency: currency
-  }).format(value);
+interface Draft {
+  /** null: not saved yet */
+  id: number | null
+  name: string
+  description: string
+  code: string
+  scriptType: ScriptType
+  /** Library scripts whose functions the code uses */
+  libraries: number[]
+  /** Other settings of the script, kept as they are */
+  config: Record<string, unknown>
 }
 
-function groupBy(arr, key) {
-  return arr.reduce(function(acc, item) {
-    var group = item[key] || 'Unknown';
-    if (!acc[group]) acc[group] = [];
-    acc[group].push(item);
-    return acc;
-  }, {});
-}
-
-function sum(arr, key) {
-  return arr.reduce(function(acc, item) {
-    return acc + (Number(item[key]) || 0);
-  }, 0);
-}
-
-function avg(arr, key) {
-  return arr.length > 0 ? sum(arr, key) / arr.length : 0;
-}`,
-}
+const PAGE_SIZE = 200
+const same = (a: Draft | null, b: Draft | null) => JSON.stringify(a) === JSON.stringify(b)
 
 export default function ScriptEditorPage() {
   const { t } = useTranslation()
-  const [scripts, setScripts] = useState<ScriptSummary[]>([])
-  const [loading, setLoading] = useState(true)
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [filterType, setFilterType] = useState<string>('')
+  const can = usePermissions()
+
+  const [scripts, setScripts] = useState<ScriptSummary[] | null>(null)
+  const [listError, setListError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [filterType, setFilterType] = useState('')
 
-  // Editor state
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [code, setCode] = useState('')
-  const [scriptType, setScriptType] = useState('TRANSFORM')
-  const [isLibrary, setIsLibrary] = useState(false)
-  const [isNew, setIsNew] = useState(false)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [saved, setSaved] = useState<Draft | null>(null)
+  // A new editor for every opened script, so that Undo does not bring back the text of another one
+  const [editorKey, setEditorKey] = useState(0)
   const [saving, setSaving] = useState(false)
+  const dirty = !same(draft, saved)
+  useUnsavedGuard(dirty)
 
-  // Execution
+  const [input, setInput] = useState(SAMPLE_INPUT)
+  const [inputError, setInputError] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<ScriptExecuteResponse | null>(null)
-  const [testInput, setTestInput] = useState('{\n  "columns": ["name", "amount", "status"],\n  "rows": [\n    ["Alice", 150, "OK"],\n    ["Bob", 50, "ERROR"],\n    ["Charlie", 1200, "OK"]\n  ],\n  "parameters": {}\n}')
+  const [tab, setTab] = useState<'output' | 'history'>('output')
+  const [history, setHistory] = useState<ScriptExecution[] | string | null>(null)
 
-  const loadScripts = useCallback(async () => {
+  const loadList = useCallback(async () => {
+    setListError(null)
     try {
-      const data = await scriptApi.list({
-        search: search || undefined,
-        type: filterType || undefined,
-        size: 100
-      })
-      setScripts(data.content)
-    } catch {
-      toast.error(t('common.failed_to_load'))
-    } finally {
-      setLoading(false)
+      setScripts((await scriptApi.list({ search: search.trim() || undefined, type: filterType || undefined, size: PAGE_SIZE })).content)
+    } catch (e) {
+      setListError(apiErrorMessage(e, t('common.failed_to_load')))
     }
-  }, [search, filterType])
+  }, [search, filterType, t])
+  useEffect(() => {
+    const timer = setTimeout(loadList, 250)
+    return () => clearTimeout(timer)
+  }, [loadList])
 
-  useEffect(() => { loadScripts() }, [loadScripts])
+  const scriptId = draft?.id ?? null
+  useEffect(() => {
+    if (tab !== 'history' || !scriptId) return
+    let stale = false
+    setHistory(null)
+    scriptApi.executions(scriptId)
+      .then(h => { if (!stale) setHistory(h) })
+      .catch(e => { if (!stale) setHistory(apiErrorMessage(e, t('common.failed_to_load'))) })
+    return () => { stale = true }
+  }, [tab, scriptId, result, t])
 
-  const loadScript = async (id: number) => {
+  const set = (patch: Partial<Draft>) => setDraft(prev => prev && { ...prev, ...patch })
+
+  const mayLeave = async () => !dirty || confirmDialog({
+    title: t('common.discard_title'), message: t('common.discard_message'), confirmText: t('common.discard'), danger: true,
+  })
+
+  const show = (next: Draft | null, stored: Draft | null) => {
+    setDraft(next)
+    setSaved(stored)
+    setEditorKey(k => k + 1)
+    setResult(null)
+    setTab('output')
+  }
+
+  const open = async (id: number) => {
+    if (id === draft?.id || !await mayLeave()) return
     try {
       const s = await scriptApi.getById(id)
-      setSelectedId(id)
-      setName(s.name)
-      setDescription(s.description || '')
-      setCode(s.code)
-      setScriptType(s.scriptType)
-      setIsLibrary(s.isLibrary)
-      setIsNew(false)
-      setResult(null)
-    } catch {
-      toast.error(t('common.failed_to_load'))
+      const next: Draft = {
+        id, name: s.name, description: s.description ?? '', code: s.code, scriptType: s.scriptType,
+        libraries: Array.isArray(s.config?.libraries) ? s.config.libraries.map(Number) : [], config: s.config ?? {},
+      }
+      show(next, next)
+    } catch (e) {
+      toastApiError(e, t('common.failed_to_load'))
     }
   }
 
-  const handleNew = () => {
-    setSelectedId(null)
-    setName('')
-    setDescription('')
-    setCode(SAMPLE_SCRIPTS.TRANSFORM)
-    setScriptType('TRANSFORM')
-    setIsLibrary(false)
-    setIsNew(true)
-    setResult(null)
+  const create = async () => {
+    if (!await mayLeave()) return
+    const next: Draft = { id: null, name: '', description: '', code: sampleCode('TRANSFORM', t), scriptType: 'TRANSFORM', libraries: [], config: {} }
+    // The untouched example is not worth a question when it is left
+    show(next, next)
   }
 
-  const handleSave = async () => {
-    if (!name.trim()) { toast.error(t('common.operation_failed')); return }
-    if (!code.trim()) { toast.error(t('common.operation_failed')); return }
+  const duplicate = async () => {
+    if (!draft || !await mayLeave()) return
+    show({ ...draft, id: null, name: t('scripts.copy_name', { name: draft.name }) }, null)
+  }
 
+  const changeType = (scriptType: ScriptType) => {
+    if (!draft) return
+    const untouched = !draft.code.trim() || draft.code === sampleCode(draft.scriptType, t)
+    set({ scriptType, ...(untouched && draft.id === null ? { code: sampleCode(scriptType, t) } : {}) })
+  }
+
+  const save = async () => {
+    if (!draft || saving) return
+    if (!draft.name.trim()) { toast.error(t('scripts.name_required')); return }
+    if (!draft.code.trim()) { toast.error(t('scripts.code_required')); return }
+    const isLibrary = draft.scriptType === 'LIBRARY'
+    const data = {
+      name: draft.name.trim(), description: draft.description.trim(), code: draft.code, scriptType: draft.scriptType, isLibrary,
+      config: { ...draft.config, libraries: isLibrary ? [] : draft.libraries },
+    }
     setSaving(true)
     try {
-      if (isNew) {
-        const created = await scriptApi.create({
-          name, description, code,
-          scriptType: scriptType as Script['scriptType'],
-          isLibrary,
-          tags: []
-        })
-        toast.success(t('common.created'))
-        setSelectedId(created.id)
-        setIsNew(false)
-      } else if (selectedId) {
-        await scriptApi.update(selectedId, {
-          name, description, code,
-          scriptType: scriptType as Script['scriptType'],
-          isLibrary
-        })
-        toast.success(t('scripts.saved'))
-      }
-      loadScripts()
-    } catch {
-      toast.error(t('scripts.failed_save'))
+      const { id } = draft.id ? await scriptApi.update(draft.id, data) : await scriptApi.create(data)
+      // The text typed while the request was running stays unsaved
+      setSaved({ ...draft, id })
+      set({ id })
+      toast.success(t('scripts.saved'))
+      void loadList()
+    } catch (e) {
+      toastApiError(e, t('scripts.failed_save'))
     } finally {
       setSaving(false)
     }
   }
 
-  const handleDelete = async () => {
-    if (!selectedId) return
-    if (!confirm(t('common.confirm_delete'))) return
+  const remove = async () => {
+    if (!draft?.id || !await confirmDialog({
+      title: t('scripts.delete_title', { name: draft.name }), message: t('scripts.delete_message'), confirmText: t('common.delete'), danger: true,
+    })) return
     try {
-      await scriptApi.delete(selectedId)
+      await scriptApi.delete(draft.id)
+      show(null, null)
       toast.success(t('common.deleted'))
-      setSelectedId(null)
-      setIsNew(false)
-      loadScripts()
-    } catch {
-      toast.error(t('common.failed_to_delete'))
+      void loadList()
+    } catch (e) {
+      toastApiError(e, t('common.failed_to_delete'))
     }
   }
 
-  const handleRun = async () => {
+  const run = async () => {
+    if (!draft || running || !draft.code.trim() || !can('SCRIPT_EXECUTE')) return
+    let data
+    try {
+      data = parseInput(input, t('scripts.input_shape')) ?? undefined
+      setInputError(null)
+    } catch (e) {
+      setInputError(t('scripts.input_invalid', { error: e instanceof Error ? e.message : '' }))
+      return
+    }
     setRunning(true)
     setResult(null)
+    setTab('output')
     try {
-      let input = undefined
-      try {
-        input = JSON.parse(testInput)
-      } catch { /* no input */ }
-
-      const res = await scriptApi.execute({
-        scriptId: selectedId || undefined,
-        code: isNew ? code : undefined,
-        input
-      })
-      setResult(res)
-      if (res.status === 'SUCCESS') toast.success(t('scripts.execution_time', { ms: res.executionMs }))
-      else toast.error(res.logs?.[0] || t('scripts.execution_failed'))
-    } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || t('scripts.execution_failed')
-      toast.error(msg)
+      // With an id the server runs the saved text, so an edited script is sent as code
+      setResult(await scriptApi.execute({ ...(draft.id && !dirty ? { scriptId: draft.id } : { code: draft.code }), input: data, libraries: draft.libraries }))
+    } catch (e) {
+      toastApiError(e, t('scripts.execution_failed'))
     } finally {
       setRunning(false)
     }
   }
 
-  const handleTypeChange = (type: string) => {
-    setScriptType(type)
-    setIsLibrary(type === 'LIBRARY')
-    if (isNew && !code.trim() || code === SAMPLE_SCRIPTS[scriptType]) {
-      setCode(SAMPLE_SCRIPTS[type] || '')
-    }
-  }
+  const libraryOptions = (scripts ?? []).filter(s => s.isLibrary && s.id !== scriptId)
+  const typeName = (type: string) => t(`scripts.type_name.${type}`)
+  const label = 'mb-1 text-xs font-medium text-slate-500 dark:text-slate-400'
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="flex items-center justify-between mb-4">
-        <h1 className="text-2xl font-bold text-slate-800 dark:text-white">{t('scripts.title')}</h1>
-        <button onClick={handleNew} className="btn-primary">
-          <Plus className="w-4 h-4" /> {t('scripts.new_script')}
-        </button>
-      </div>
+    <div className="h-full flex flex-col min-h-[560px]" onKeyDown={e => {
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); void save() }
+    }}>
+      <PageHeader title={t('scripts.title')} description={t('scripts.page_desc')}
+        actions={<button type="button" onClick={create} className="btn-primary"><Plus className="w-4 h-4" /> {t('scripts.new_script')}</button>} />
 
-      <div className="flex-1 flex gap-4 min-h-0">
-        {/* Left panel — Script list */}
-        <div className="w-72 shrink-0 flex flex-col card p-3">
-          <input
-            type="text" value={search} onChange={e => setSearch(e.target.value)}
-            placeholder={t('common.search')} className="input mb-2 text-sm"
-          />
-          <select
-            value={filterType} onChange={e => setFilterType(e.target.value)}
-            className="input mb-2 text-sm"
-          >
+      <div className="flex-1 flex flex-col lg:flex-row gap-4 min-h-0">
+        <aside className="card p-3 flex flex-col w-full max-h-64 lg:max-h-none lg:w-64 shrink-0">
+          <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={t('common.search')} aria-label={t('scripts.search')} className="input mb-2" />
+          <select value={filterType} onChange={e => setFilterType(e.target.value)} aria-label={t('common.type')} className="input mb-2">
             <option value="">{t('sharing.all_types')}</option>
-            {SCRIPT_TYPES.map(t => (
-              <option key={t.value} value={t.value}>{t.label}</option>
-            ))}
+            {SCRIPT_TYPES.map(type => <option key={type} value={type}>{typeName(type)}</option>)}
           </select>
-
           <div className="flex-1 overflow-y-auto space-y-1">
-            {loading ? <LoadingSpinner /> : scripts.length === 0 ? (
-              <EmptyState icon={<Code2 className="w-8 h-8" />} title={t('scripts.no_scripts')} />
-            ) : scripts.map(s => (
-              <button
-                key={s.id}
-                onClick={() => loadScript(s.id)}
-                className={`w-full text-left p-2 rounded-lg text-sm transition-colors ${
-                  selectedId === s.id
-                    ? 'bg-brand-50 dark:bg-brand-900/30 border border-brand-200 dark:border-brand-800'
-                    : 'hover:bg-slate-50 dark:hover:bg-dark-surface-2'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  {s.isLibrary ? (
-                    <BookOpen className="w-3.5 h-3.5 text-purple-500 shrink-0" />
-                  ) : (
-                    <Code2 className="w-3.5 h-3.5 text-brand-500 shrink-0" />
-                  )}
-                  <span className="font-medium truncate text-slate-700 dark:text-slate-200">
-                    {s.name}
+            {listError ? <ErrorState message={listError} onRetry={loadList} /> : !scripts ? <LoadingSpinner /> : scripts.length === 0 ? (
+              <p className="py-6 text-sm text-center text-slate-500 dark:text-slate-400">{t(search || filterType ? 'common.no_results' : 'scripts.no_scripts')}</p>
+            ) : scripts.map(s => {
+              const Icon = s.isLibrary ? BookOpen : Code2
+              return (
+                <button key={s.id} type="button" onClick={() => open(s.id)} title={s.description ?? undefined}
+                  className={clsx('w-full text-left px-2 py-1.5 rounded-lg border transition-colors', scriptId === s.id
+                    ? 'bg-brand-50 dark:bg-brand-900/30 border-brand-200 dark:border-brand-800'
+                    : 'border-transparent hover:bg-surface-100 dark:hover:bg-dark-surface-100')}>
+                  <span className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+                    <Icon className={clsx('w-3.5 h-3.5 shrink-0', s.isLibrary ? 'text-purple-500' : 'text-brand-500')} /> <span className="truncate">{s.name}</span>
                   </span>
-                </div>
-                <div className="mt-0.5 flex items-center gap-2 text-xs text-slate-400">
-                  <span className="px-1.5 py-0.5 bg-slate-100 dark:bg-dark-surface-3 rounded-sm">
-                    {s.scriptType}
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Right panel — Editor */}
-        {(selectedId || isNew) ? (
-          <div className="flex-1 flex flex-col min-w-0">
-            {/* Toolbar */}
-            <div className="flex items-center gap-2 mb-3 flex-wrap">
-              <input
-                type="text" value={name} onChange={e => setName(e.target.value)}
-                placeholder={t('scripts.script_name')} className="input flex-1 min-w-48"
-              />
-              <select
-                value={scriptType} onChange={e => handleTypeChange(e.target.value)}
-                className="input w-44"
-              >
-                {SCRIPT_TYPES.map(t => (
-                  <option key={t.value} value={t.value}>{t.label}</option>
-                ))}
-              </select>
-              <button onClick={handleRun} disabled={running || !code.trim()} className="btn-primary">
-                <Play className="w-4 h-4" /> {running ? t('scripts.running') : t('scripts.run')}
-              </button>
-              <button onClick={handleSave} disabled={saving} className="btn-secondary">
-                <Save className="w-4 h-4" /> {t('scripts.save')}
-              </button>
-              {selectedId && (
-                <button onClick={handleDelete} className="btn-danger">
-                  <Trash2 className="w-4 h-4" />
+                  <span className="block pl-[22px] text-xs text-slate-500 dark:text-slate-400">{typeName(s.scriptType)}</span>
                 </button>
+              )
+            })}
+          </div>
+        </aside>
+
+        {!draft ? (
+          <div className="flex-1 flex items-center justify-center">
+            <EmptyState icon={<Code2 className="w-12 h-12" />} title={t(scripts?.length ? 'scripts.choose' : 'scripts.create_first')} />
+          </div>
+        ) : (
+          <div className="flex-1 flex flex-col min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <input value={draft.name} onChange={e => set({ name: e.target.value })} placeholder={t('scripts.script_name')} aria-label={t('scripts.script_name')} className="input flex-1 min-w-48" />
+              <select value={draft.scriptType} onChange={e => changeType(e.target.value as ScriptType)} aria-label={t('common.type')} title={t(`scripts.type_desc.${draft.scriptType}`)} className="input w-56!">
+                {SCRIPT_TYPES.map(type => <option key={type} value={type}>{typeName(type)}</option>)}
+              </select>
+              {can('SCRIPT_EXECUTE') && (
+                <button type="button" onClick={run} disabled={running || !draft.code.trim()} className="btn-secondary" title="Ctrl+Enter"><Play className="w-4 h-4" /> {running ? t('scripts.running') : t('scripts.run')}</button>
+              )}
+              <button type="button" onClick={save} disabled={saving || (!dirty && draft.id !== null)} className="btn-primary" title="Ctrl+S"><Save className="w-4 h-4" /> {saving ? t('common.saving') : t('scripts.save')}</button>
+              {draft.id && (
+                <>
+                  <button type="button" onClick={duplicate} className="btn-ghost p-2" title={t('common.duplicate')} aria-label={t('common.duplicate')}><Copy className="w-4 h-4" /></button>
+                  <button type="button" onClick={remove} className="btn-ghost p-2 text-red-500! dark:text-red-400!" title={t('common.delete')} aria-label={t('common.delete')}><Trash2 className="w-4 h-4" /></button>
+                </>
               )}
             </div>
+            <input value={draft.description} onChange={e => set({ description: e.target.value })} placeholder={t('common.description')} aria-label={t('common.description')} className="input mb-3" />
 
-            {/* Description */}
-            <input
-              type="text" value={description} onChange={e => setDescription(e.target.value)}
-              placeholder={t('common.description')} className="input mb-3 text-sm"
-            />
-
-            {/* Code editor + test panels */}
-            <div className="flex-1 flex gap-3 min-h-0">
-              {/* Code */}
-              <div className="flex-1 flex flex-col min-w-0">
-                <label className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Code</label>
-                <textarea
-                  value={code}
-                  onChange={e => setCode(e.target.value)}
-                  onKeyDown={e => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); handleRun() }
-                    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); handleSave() }
-                    // Tab key inserts 2 spaces
-                    if (e.key === 'Tab') {
-                      e.preventDefault()
-                      const target = e.target as HTMLTextAreaElement
-                      const start = target.selectionStart
-                      const end = target.selectionEnd
-                      setCode(code.substring(0, start) + '  ' + code.substring(end))
-                      setTimeout(() => { target.selectionStart = target.selectionEnd = start + 2 }, 0)
-                    }
-                  }}
-                  className="flex-1 font-mono text-sm p-3 rounded-lg border border-slate-200 dark:border-dark-surface-3
-                    bg-slate-50 dark:bg-dark-surface-1 text-slate-800 dark:text-slate-200
-                    resize-none focus:outline-hidden focus:ring-2 focus:ring-brand-500"
-                  spellCheck={false}
-                  placeholder="// Write your JavaScript here..."
-                />
-                <div className="mt-1 text-xs text-slate-400">
-                  Ctrl+Enter to run • Ctrl+S to save • Tab inserts spaces
+            <div className="flex-1 grid grid-cols-1 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 min-h-0">
+              <div className="flex flex-col min-h-64">
+                <p className={clsx(label, 'flex justify-between gap-2')}>
+                  <span>{t('scripts.code')}</span>
+                  {dirty && <span className="text-amber-600 dark:text-amber-400">{t('scripts.unsaved')}</span>}
+                </p>
+                <div className="flex-1 min-h-0">
+                  <JsCodeEditor key={editorKey} value={draft.code} onChange={code => set({ code })} onRun={run} label={t('scripts.code')} />
                 </div>
               </div>
 
-              {/* Test input + output */}
-              <div className="w-80 shrink-0 flex flex-col gap-3">
-                <div className="flex-1 flex flex-col">
-                  <label className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
-                    Test Input (JSON)
-                  </label>
-                  <textarea
-                    value={testInput}
-                    onChange={e => setTestInput(e.target.value)}
-                    className="flex-1 font-mono text-xs p-2 rounded-lg border border-slate-200 dark:border-dark-surface-3
-                      bg-slate-50 dark:bg-dark-surface-1 text-slate-700 dark:text-slate-300 resize-none
-                      focus:outline-hidden focus:ring-2 focus:ring-brand-500"
-                    spellCheck={false}
-                  />
-                </div>
-
-                <div className="flex-1 flex flex-col">
-                  <label className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
-                    {t('scripts.output')}
-                  </label>
-                  <div className="flex-1 overflow-auto rounded-lg border border-slate-200 dark:border-dark-surface-3
-                    bg-slate-50 dark:bg-dark-surface-1 p-2">
-                    {result ? (
-                      <div className="text-xs font-mono">
-                        <div className={`flex items-center gap-1 mb-2 ${
-                          result.status === 'SUCCESS' ? 'text-green-600' : 'text-red-500'
-                        }`}>
-                          {result.status === 'SUCCESS' ? (
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                          ) : (
-                            <XCircle className="w-3.5 h-3.5" />
-                          )}
-                          <span>{result.status} ({result.executionMs}ms)</span>
-                        </div>
-                        {result.logs.length > 0 && (
-                          <div className="mb-2 p-1.5 bg-slate-100 dark:bg-dark-surface-2 rounded-sm text-slate-600 dark:text-slate-300">
-                            {result.logs.map((l, i) => <div key={i}>→ {l}</div>)}
-                          </div>
-                        )}
-                        {result.columns && result.rows && (
-                          <div className="overflow-auto">
-                            <table className="w-full text-left">
-                              <thead>
-                                <tr className="border-b border-slate-200 dark:border-dark-surface-3">
-                                  {result.columns.map((c, i) => (
-                                    <th key={i} className="p-1 text-slate-500">{c}</th>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {result.rows.slice(0, 50).map((row, ri) => (
-                                  <tr key={ri} className="border-b border-slate-100 dark:border-dark-surface-2">
-                                    {row.map((cell, ci) => (
-                                      <td key={ci} className="p-1 text-slate-700 dark:text-slate-300">
-                                        {cell === null ? <span className="text-slate-300">null</span> : String(cell)}
-                                      </td>
-                                    ))}
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                            {result.rows.length > 50 && (
-                              <div className="mt-1 text-slate-400">
-                                Showing 50 of {result.rows.length} rows
-                              </div>
-                            )}
-                          </div>
-                        )}
-                        {!!result.output && !result.columns && (
-                          <pre className="whitespace-pre-wrap text-slate-700 dark:text-slate-300">
-                            {String(typeof result.output === 'string' ? result.output : JSON.stringify(result.output, null, 2))}
-                          </pre>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="text-xs text-slate-400 flex items-center justify-center h-full">
-                        {t('scripts.run_to_see_output')}
-                      </div>
-                    )}
+              <div className="flex flex-col gap-3 min-h-96 xl:min-h-0">
+                <label className="flex-1 flex flex-col min-h-32">
+                  <span className={label}>{t('scripts.test_input')}</span>
+                  <textarea value={input} spellCheck={false} onChange={e => { setInput(e.target.value); setInputError(null) }}
+                    className={clsx('input flex-1 font-mono text-xs! resize-none', inputError && 'border-red-500!')} />
+                  {inputError && <span className="mt-1 text-xs text-red-600 dark:text-red-400">{inputError}</span>}
+                </label>
+                {libraryOptions.length > 0 && draft.scriptType !== 'LIBRARY' && (
+                  <fieldset className="text-sm text-slate-700 dark:text-slate-300">
+                    <legend className={label}>{t('scripts.use_libraries')}</legend>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 max-h-20 overflow-y-auto">
+                      {libraryOptions.map(l => (
+                        <label key={l.id} className="flex items-center gap-1.5">
+                          <input type="checkbox" checked={draft.libraries.includes(l.id)} onChange={e => set({ libraries: e.target.checked ? [...draft.libraries, l.id] : draft.libraries.filter(x => x !== l.id) })} /> {l.name}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
+                <div className="flex-1 flex flex-col min-h-40">
+                  <Tabs className="mb-2" value={tab} onChange={setTab} tabs={[
+                    { id: 'output', label: t('scripts.output') },
+                    ...(draft.id ? [{ id: 'history' as const, label: t('scripts.history') }] : []),
+                  ]} />
+                  <div className="flex-1 overflow-auto p-2 rounded-lg border border-surface-200 dark:border-dark-surface-200 bg-white dark:bg-dark-surface-0">
+                    {tab === 'output' ? (
+                      running ? <LoadingSpinner /> : result ? <ScriptResult result={result} />
+                        : <p className="p-2 text-xs text-slate-500 dark:text-slate-400">{t('scripts.run_to_see_output')}</p>
+                    ) : history === null ? <LoadingSpinner /> : typeof history === 'string' ? <p className="p-2 text-xs text-red-600 dark:text-red-400">{history}</p>
+                      : history.length === 0 ? <p className="p-2 text-xs text-slate-500 dark:text-slate-400">{t('scripts.no_history')}</p> : (
+                        <ul className="divide-y divide-surface-100 dark:divide-dark-surface-100 text-xs text-slate-600 dark:text-slate-300">
+                          {history.map(h => (
+                            <li key={h.id} className="py-1.5">
+                              <span className="flex flex-wrap justify-between gap-x-3">
+                                <span className={h.status === 'SUCCESS' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
+                                  {h.status === 'SUCCESS' ? t('scripts.execution_time', { ms: formatNumber(h.executionMs) }) : t(h.status === 'TIMEOUT' ? 'scripts.timeout' : 'scripts.execution_failed')}
+                                </span>
+                                <span className="text-slate-500 dark:text-slate-400">{h.executedBy}, {formatDateTime(h.createdAt)}</span>
+                              </span>
+                              {h.errorMessage && <span className="block break-words text-slate-500 dark:text-slate-400">{h.errorMessage}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                   </div>
                 </div>
               </div>
             </div>
-          </div>
-        ) : (
-          <div className="flex-1 flex items-center justify-center">
-            <EmptyState
-              icon={<Code2 className="w-12 h-12" />}
-              title={t('scripts.create_first')}
-            />
           </div>
         )}
       </div>

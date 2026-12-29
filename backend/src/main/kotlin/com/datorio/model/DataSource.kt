@@ -24,7 +24,7 @@ data class DataSource(
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
-    val type: DataSourceType,
+    var type: DataSourceType,
 
     @Column(nullable = false, length = 255)
     var host: String,

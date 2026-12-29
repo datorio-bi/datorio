@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Eye, EyeOff, GripVertical } from 'lucide-react'
 import type { ChartLayerItem } from '@/types'
 import clsx from 'clsx'
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export default function LayerTogglePanel({ layers, onToggle, compact = false }: Props) {
+  const { t } = useTranslation()
   if (layers.length === 0) return null
 
   return (
@@ -19,6 +21,8 @@ export default function LayerTogglePanel({ layers, onToggle, compact = false }: 
       {layers.map(layer => (
         <button
           key={layer.id}
+          type="button"
+          aria-pressed={layer.isVisible}
           onClick={() => onToggle(layer.id, !layer.isVisible)}
           className={clsx(
             'flex items-center gap-1.5 px-2 py-1 rounded-sm text-xs transition-all',
@@ -27,7 +31,7 @@ export default function LayerTogglePanel({ layers, onToggle, compact = false }: 
               ? 'text-slate-700 dark:text-slate-300'
               : 'text-slate-400 dark:text-slate-500 opacity-60'
           )}
-          title={layer.isVisible ? `Hide "${layer.label || layer.name}"` : `Show "${layer.label || layer.name}"`}
+          title={t(layer.isVisible ? 'interactive.layer_hide' : 'interactive.layer_show', { name: layer.label || layer.name })}
         >
           {/* Color indicator */}
           {layer.color && (
@@ -50,11 +54,9 @@ export default function LayerTogglePanel({ layers, onToggle, compact = false }: 
               'truncate max-w-[100px]',
               !layer.isVisible && 'line-through'
             )}
-            title={layer.label || layer.name}
           >
             {layer.label || layer.name}
           </span>
-
         </button>
       ))}
     </div>

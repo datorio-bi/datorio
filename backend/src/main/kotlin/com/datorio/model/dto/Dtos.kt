@@ -55,8 +55,8 @@ data class DataSourceCreateRequest(
     val port: Int,
     val databaseName: String = "",
     val username: String? = null,
-    val password: String? = null,
-    val extraParams: Map<String, Any> = emptyMap()
+    val password: String? = null,           // empty on an update = keep the stored one
+    val extraParams: Map<String, Any>? = null
 )
 
 data class DataSourceResponse(

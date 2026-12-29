@@ -22,8 +22,8 @@ class ProfileService(
         require(passwordEncoder.matches(request.currentPassword, user.passwordHash)) {
             "Current password is incorrect"
         }
-        require(request.newPassword.length >= 6) {
-            "New password must be at least 6 characters"
+        require(request.newPassword.length >= MIN_PASSWORD_LENGTH) {
+            "New password must be at least $MIN_PASSWORD_LENGTH characters"
         }
 
         user.passwordHash = passwordEncoder.encode(request.newPassword)!!
@@ -42,5 +42,9 @@ class ProfileService(
         user.updatedAt = OffsetDateTime.now()
         userRepository.save(user)
         auditService.log(username, "LANGUAGE_CHANGE", "USER", user.id)
+    }
+
+    companion object {
+        const val MIN_PASSWORD_LENGTH = 6
     }
 }

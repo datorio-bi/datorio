@@ -1,4 +1,5 @@
 import api from './client'
+import type { PageResponse } from '@/types'
 
 export interface CacheStats {
   hitCount: number
@@ -36,9 +37,39 @@ export interface ExplainResult {
   suggestions: string[]
 }
 
+export type ExecutionStatus = 'SUCCESS' | 'ERROR' | 'TIMEOUT' | 'CANCELLED'
+
+export interface QueryExecution {
+  id: number
+  username?: string | null
+  datasourceName?: string | null
+  savedQueryName?: string | null
+  /** The beginning of the text */
+  sqlSnippet: string
+  status: ExecutionStatus
+  rowCount?: number | null
+  executionMs?: number | null
+  errorMessage?: string | null
+  createdAt: string
+}
+
+export interface QueryLogFilter {
+  datasourceId?: number
+  status?: ExecutionStatus
+  /** ISO time */
+  from?: string
+  minMs?: number
+  slowestFirst?: boolean
+  page?: number
+  size?: number
+}
+
 export const performanceApi = {
-  getCacheStats: () =>
-    api.get<CacheStats>('/performance/cache/stats').then(r => r.data),
+  queryLog: (params: QueryLogFilter, signal?: AbortSignal) =>
+    api.get<PageResponse<QueryExecution>>('/audit/queries', { params, signal }).then(r => r.data),
+
+  executedSql: (id: number) =>
+    api.get<{ sql: string }>(`/audit/queries/${id}/sql`).then(r => r.data.sql),
 
   invalidateCache: () =>
     api.post('/performance/cache/invalidate').then(r => r.data),
@@ -49,15 +80,9 @@ export const performanceApi = {
   toggleCache: (enabled: boolean) =>
     api.post('/performance/cache/toggle', null, { params: { enabled } }).then(r => r.data),
 
-  getPoolStats: () =>
-    api.get<PoolStats[]>('/performance/pools').then(r => r.data),
-
   getSystemHealth: () =>
     api.get<SystemHealth>('/performance/health').then(r => r.data),
 
   explain: (datasourceId: number, sql: string) =>
     api.post<ExplainResult>('/performance/explain', { datasourceId, sql }).then(r => r.data),
-
-  quickAnalyze: (sql: string) =>
-    api.post<string[]>('/performance/analyze', { sql }).then(r => r.data),
 }

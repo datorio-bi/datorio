@@ -36,7 +36,7 @@ class DatorioApplicationTests {
         val ds = objectMapper.readValue<DataSourceCreateRequest>(
             """{"name": "n", "type": "POSTGRESQL", "host": "h", "port": 5432, "extraParams": {"ssl": null}}"""
         )
-        assertTrue(ds.extraParams.containsKey("ssl"))
+        assertTrue(ds.extraParams!!.containsKey("ssl"))
     }
 
     @Test

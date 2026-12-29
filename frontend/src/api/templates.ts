@@ -44,11 +44,8 @@ export interface ImportResult {
 // ═══════════════════════════════════════════
 
 export const templateApi = {
-  list: (category?: string) =>
-    api.get<TemplateItem[]>('/templates', { params: { category } }).then(r => r.data),
-
-  getCategories: () =>
-    api.get<string[]>('/templates/categories').then(r => r.data),
+  list: (page = 0, size = 100) =>
+    api.get<TemplateItem[]>('/templates', { params: { page, size } }).then(r => r.data),
 
   markAsTemplate: (reportId: number, category?: string, preview?: string) =>
     api.post<TemplateItem>(`/templates/${reportId}/mark`, null, { params: { category, preview } }).then(r => r.data),
@@ -56,6 +53,7 @@ export const templateApi = {
   unmarkAsTemplate: (reportId: number) =>
     api.post(`/templates/${reportId}/unmark`),
 
+  // Fields left out stay as they are, an empty string clears a field
   updateMeta: (id: number, data: { category?: string; preview?: string; thumbnailUrl?: string }) =>
     api.put(`/templates/${id}/meta`, data),
 
@@ -67,5 +65,5 @@ export const templateApi = {
     api.post<ImportResult>('/templates/import', data).then(r => r.data),
 
   createFromTemplate: (templateId: number, name: string) =>
-    api.post(`/reports/from-template/${templateId}`, null, { params: { name } }).then(r => r.data),
+    api.post<{ id: number }>(`/reports/from-template/${templateId}`, null, { params: { name } }).then(r => r.data),
 }

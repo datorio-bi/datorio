@@ -2,8 +2,8 @@ package com.datorio.service
 
 import com.datorio.datasource.ConnectionManager
 import com.datorio.model.DataSourceType
+import com.datorio.query.ReadOnlySql
 import com.datorio.repository.DataSourceRepository
-import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 
 data class QueryPlan(
@@ -19,8 +19,6 @@ class QueryOptimizationService(
     private val dataSourceRepository: DataSourceRepository,
     private val connectionManager: ConnectionManager
 ) {
-    private val log = LoggerFactory.getLogger(javaClass)
-
     /**
      * Run EXPLAIN on a query and return the plan with optimization suggestions.
      */
@@ -28,23 +26,14 @@ class QueryOptimizationService(
         val ds = dataSourceRepository.findById(datasourceId)
             .orElseThrow { IllegalArgumentException("DataSource not found: $datasourceId") }
 
+        ReadOnlySql.requireReadOnly(sql)
         val explainSql = when (ds.type) {
             DataSourceType.POSTGRESQL -> "EXPLAIN (FORMAT TEXT, COSTS, VERBOSE) $sql"
             DataSourceType.CLICKHOUSE -> "EXPLAIN $sql"
         }
 
-        val pool = connectionManager.getPool(ds)
-        val planLines = mutableListOf<String>()
-
-        pool.connection.use { conn ->
-            conn.createStatement().use { stmt ->
-                stmt.executeQuery(explainSql).use { rs ->
-                    while (rs.next()) {
-                        planLines.add(rs.getString(1))
-                    }
-                }
-            }
-        }
+        val planLines = connectionManager.executeQuery(ds, explainSql, MAX_PLAN_LINES)
+            .rows.map { it.values.firstOrNull()?.toString().orEmpty() }
 
         val warnings = mutableListOf<String>()
         val suggestions = mutableListOf<String>()
@@ -149,5 +138,9 @@ class QueryOptimizationService(
             hints.add("No obvious issues detected")
         }
         return hints
+    }
+
+    companion object {
+        private const val MAX_PLAN_LINES = 2000
     }
 }

@@ -33,7 +33,7 @@ data class ScriptExecuteRequest(
     val scriptId: Long? = null,
     val code: String? = null,       // ad-hoc execution
     val input: ScriptInput? = null,
-    val libraries: List<Long> = emptyList() // library script IDs to include
+    val libraries: List<Long>? = null // library script IDs to include; null: those the script is saved with
 )
 
 data class ScriptInput(
@@ -48,7 +48,8 @@ data class ScriptExecuteResponse(
     val rows: List<List<Any?>>? = null,
     val logs: List<String> = emptyList(),
     val executionMs: Long,
-    val status: ScriptExecStatus
+    val status: ScriptExecStatus,
+    val error: String? = null
 )
 
 // ── Responses ──

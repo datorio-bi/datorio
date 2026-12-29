@@ -37,4 +37,23 @@ class ReadOnlySqlTest {
         val error = assertThrows<IllegalArgumentException> { ReadOnlySql.requireReadOnly("DROP TABLE t") }
         assertEquals("Only SELECT queries are allowed. Use the database admin tools for DDL/DML operations.", error.message)
     }
+
+    @Test
+    fun `refuses a write that starts with an allowed word`() {
+        listOf(
+            "WITH gone AS (DELETE FROM t RETURNING *) SELECT * FROM gone",
+            "WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x",
+            "EXPLAIN ANALYZE UPDATE shop.t AS a SET b = 1",
+            "with x as (select 1) merge\ninto t using x on true when matched then delete"
+        ).forEach { sql ->
+            val error = assertThrows<IllegalArgumentException>(sql) { ReadOnlySql.requireReadOnly(sql) }
+            assertEquals("The query changes data. Use the database admin tools for DDL/DML operations.", error.message)
+        }
+    }
+
+    @Test
+    fun `accepts the words of a write as names and texts`() {
+        ReadOnlySql.requireReadOnly("SELECT 'DELETE FROM t' AS note, \"insert into\", update_set FROM t -- UPDATE t SET a = 1")
+        ReadOnlySql.requireReadOnly("SELECT last_update, set_id FROM updates WHERE action IN ('insert', 'delete')")
+    }
 }

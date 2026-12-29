@@ -55,7 +55,8 @@ data class FolderUpdateRequest(
     val icon: String? = null,
     val color: String? = null,
     val isShared: Boolean? = null,
-    val sortOrder: Int? = null
+    val sortOrder: Int? = null,
+    val moveToRoot: Boolean = false     // parentId = null means "do not move"
 )
 
 data class FolderDto(

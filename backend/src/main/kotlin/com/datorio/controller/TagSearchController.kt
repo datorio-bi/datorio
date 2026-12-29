@@ -3,9 +3,11 @@ package com.datorio.controller
 import com.datorio.model.dto.*
 import com.datorio.repository.UserRepository
 import com.datorio.service.GlobalSearchService
+import com.datorio.service.ReportAccess
 import com.datorio.service.TagService
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
+import org.springframework.security.core.Authentication
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.security.core.userdetails.UserDetails
 import org.springframework.web.bind.annotation.*
@@ -19,7 +21,8 @@ import org.springframework.security.access.prepost.PreAuthorize
 @RequestMapping("/tags")
 class TagController(
     private val tagService: TagService,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val reportAccess: ReportAccess
 ) {
     private fun getUserId(user: UserDetails): Long =
         userRepository.findByUsername(user.username)
@@ -63,9 +66,12 @@ class TagController(
     @GetMapping("/object/{objectType}/{objectId}")
     fun objectTags(
         @PathVariable objectType: String,
-        @PathVariable objectId: Long
-    ): ResponseEntity<List<ObjectTagDto>> =
-        ResponseEntity.ok(tagService.getObjectTags(objectType.uppercase(), objectId))
+        @PathVariable objectId: Long,
+        auth: Authentication
+    ): ResponseEntity<List<ObjectTagDto>> {
+        if (objectType.equals("REPORT", ignoreCase = true)) reportAccess.requireOpen(objectId, auth)
+        return ResponseEntity.ok(tagService.getObjectTags(objectType.uppercase(), objectId))
+    }
 
     /** Assign a tag to an object */
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
@@ -74,7 +80,7 @@ class TagController(
         @Valid @RequestBody request: TagAssignRequest,
         @AuthenticationPrincipal user: UserDetails
     ): ResponseEntity<ObjectTagDto> =
-        ResponseEntity.ok(tagService.assignTag(request.tagId, request.objectType, request.objectId, getUserId(user)))
+        ResponseEntity.ok(tagService.assignTag(request.tagId, request.objectType.uppercase(), request.objectId, getUserId(user)))
 
     /** Set all tags for an object (replace) */
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
@@ -83,7 +89,7 @@ class TagController(
         @Valid @RequestBody request: BulkTagRequest,
         @AuthenticationPrincipal user: UserDetails
     ): ResponseEntity<List<ObjectTagDto>> =
-        ResponseEntity.ok(tagService.setObjectTags(request.tagIds, request.objectType, request.objectId, getUserId(user)))
+        ResponseEntity.ok(tagService.setObjectTags(request.tagIds, request.objectType.uppercase(), request.objectId, getUserId(user)))
 
     /** Remove a tag from an object */
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
@@ -115,7 +121,8 @@ class SearchController(
         @RequestParam(required = false) types: List<String>?,
         @RequestParam(required = false) tags: List<Long>?,
         @RequestParam(defaultValue = "20") limit: Int,
-        @RequestParam(defaultValue = "0") offset: Int
+        @RequestParam(defaultValue = "0") offset: Int,
+        auth: Authentication
     ): ResponseEntity<SearchResponse> {
         val request = SearchRequest(
             query = q,
@@ -124,6 +131,6 @@ class SearchController(
             limit = limit,
             offset = offset
         )
-        return ResponseEntity.ok(searchService.search(request))
+        return ResponseEntity.ok(searchService.search(request, auth))
     }
 }

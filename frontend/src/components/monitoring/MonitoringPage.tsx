@@ -1,232 +1,159 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ElementType } from 'react'
 import { useTranslation } from 'react-i18next'
-import { performanceApi } from '@/api/performance'
-import type { SystemHealth, ExplainResult } from '@/api/performance'
-import LoadingSpinner from '@/components/common/LoadingSpinner'
-import { Activity, Database, Zap, HardDrive, RefreshCw, Trash2, ToggleLeft, ToggleRight, Search } from 'lucide-react'
-import toast from 'react-hot-toast'
+import { Activity, Database, HardDrive, RefreshCw, Trash2, Zap } from 'lucide-react'
 import clsx from 'clsx'
-import { formatLocale } from '@/utils/formatLocale'
+import toast from 'react-hot-toast'
+import { performanceApi, type SystemHealth } from '@/api/performance'
+import LoadingSpinner from '@/components/common/LoadingSpinner'
+import ErrorState from '@/components/common/ErrorState'
+import PageHeader from '@/components/common/PageHeader'
+import Switch from '@/components/common/Switch'
+import { apiErrorMessage, toastApiError } from '@/components/common/apiError'
+import { formatNumber } from '@/components/common/dates'
+import PlanCard from './PlanCard'
+import QueryLogCard from './QueryLogCard'
+
+const REFRESH_MS = 10_000
 
 export default function MonitoringPage() {
   const { t } = useTranslation()
   const [health, setHealth] = useState<SystemHealth | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [explainSql, setExplainSql] = useState('')
-  const [explainDs, setExplainDs] = useState('')
-  const [explainResult, setExplainResult] = useState<ExplainResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const loading = useRef(false)
 
-  const load = () => {
-    setLoading(true)
-    performanceApi.getSystemHealth()
-      .then(setHealth)
-      .catch(() => toast.error(t('common.failed_to_load')))
-      .finally(() => setLoading(false))
-  }
+  const load = useCallback(async () => {
+    if (loading.current) return
+    loading.current = true
+    try {
+      setHealth(await performanceApi.getSystemHealth())
+      setError(null)
+    } catch (e) {
+      setError(apiErrorMessage(e, t('common.failed_to_load')))
+    } finally {
+      loading.current = false
+    }
+  }, [t])
 
-  useEffect(load, [])
-
-  // Auto-refresh every 10s
   useEffect(() => {
-    const interval = setInterval(load, 10000)
-    return () => clearInterval(interval)
-  }, [])
+    void load()
+    // A tab in the background does not ask the server
+    const timer = setInterval(() => { if (!document.hidden) void load() }, REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [load])
 
-  const handleClearCache = async () => {
+  const run = async (request: () => Promise<unknown>, done: string) => {
+    setBusy(true)
     try {
-      await performanceApi.invalidateCache()
-      toast.success(t('monitoring.cache_cleared'))
-      load()
-    } catch { toast.error(t('common.operation_failed')) }
+      await request()
+      toast.success(done)
+      await load()
+    } catch (e) {
+      toastApiError(e, t('common.operation_failed'))
+    } finally {
+      setBusy(false)
+    }
   }
 
-  const handleToggleCache = async () => {
-    if (!health) return
-    try {
-      await performanceApi.toggleCache(!health.cache.enabled)
-      toast.success(health.cache.enabled ? t('monitoring.cache_disabled') : t('monitoring.cache_enabled'))
-      load()
-    } catch { toast.error(t('common.operation_failed')) }
+  if (!health) {
+    return (
+      <div className="max-w-[1200px] mx-auto">
+        <PageHeader title={t('monitoring.title')} />
+        {error ? <ErrorState message={error} onRetry={() => { void load() }} /> : <LoadingSpinner />}
+      </div>
+    )
   }
 
-  const handleExplain = async () => {
-    if (!explainSql.trim() || !explainDs) { toast.error(t('common.operation_failed')); return }
-    try {
-      const result = await performanceApi.explain(Number(explainDs), explainSql)
-      setExplainResult(result)
-    } catch { toast.error(t('common.operation_failed')) }
-  }
-
-  if (loading && !health) return <LoadingSpinner />
-
-  const cache = health?.cache
-  const heapPct = health ? Math.round((health.jvmHeapUsedMb / health.jvmHeapMaxMb) * 100) : 0
+  const { cache, connectionPools } = health
+  const heapPercent = Math.round((health.jvmHeapUsedMb / health.jvmHeapMaxMb) * 100)
+  const requests = cache.hitCount + cache.missCount
+  const [, hours, minutes] = health.uptime.match(/^(\d+)h (\d+)m$/) ?? []
+  const uptime = hours === undefined ? health.uptime
+    : t(Number(hours) >= 24 ? 'monitoring.uptime_days' : 'monitoring.uptime_hours', { days: Math.floor(Number(hours) / 24), hours: Number(hours) % 24, minutes })
+  const size = cache.estimatedSizeBytes >= 1024 * 1024
+    ? t('monitoring.mb', { value: formatNumber(cache.estimatedSizeBytes / 1024 / 1024, 1) })
+    : t('monitoring.kb', { value: formatNumber(cache.estimatedSizeBytes / 1024, 0) })
+  const active = connectionPools.reduce((sum, p) => sum + p.activeConnections, 0)
 
   return (
     <div className="max-w-[1200px] mx-auto">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-slate-800 dark:text-white">{t('monitoring.title')}</h1>
-        <button onClick={load} className="btn-secondary text-sm">
-          <RefreshCw className="w-4 h-4" /> {t('common.refresh')}
-        </button>
+      <PageHeader title={t('monitoring.title')} description={t('monitoring.page_desc', { seconds: REFRESH_MS / 1000 })} actions={
+        <button type="button" onClick={() => { void load() }} className="btn-secondary"><RefreshCw className="w-4 h-4" /> {t('common.refresh')}</button>
+      } />
+      {error && <p className="mb-4 text-sm text-red-600 dark:text-red-400">{t('monitoring.not_refreshed', { error })}</p>}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <StatCard icon={Activity} label={t('monitoring.uptime')} value={uptime} color="text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-900/30" />
+        <StatCard icon={HardDrive} label={t('monitoring.memory')} value={t('monitoring.memory_value', { used: formatNumber(health.jvmHeapUsedMb), max: formatNumber(health.jvmHeapMaxMb) })}
+          color={heapPercent > 80 ? 'text-red-600 bg-red-50 dark:text-red-400 dark:bg-red-900/30' : 'text-brand-600 bg-brand-50 dark:text-brand-400 dark:bg-brand-900/30'} />
+        <StatCard icon={Zap} label={t('monitoring.query_cache')} value={t(cache.enabled ? 'common.status.enabled' : 'common.status.disabled')}
+          color={cache.enabled ? 'text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-900/30' : 'text-slate-500 bg-surface-100 dark:text-slate-400 dark:bg-dark-surface-100'} />
+        <StatCard icon={Database} label={t('monitoring.running_queries')} value={formatNumber(active)} color="text-violet-600 bg-violet-50 dark:text-violet-400 dark:bg-violet-900/30" />
       </div>
 
-      {/* Top stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <StatCard icon={Activity} label={t('monitoring.uptime')} value={health?.uptime || '—'} color="text-emerald-600 bg-emerald-50 dark:bg-emerald-900/30" />
-        <StatCard icon={HardDrive} label={t('monitoring.jvm_heap')} value={`${health?.jvmHeapUsedMb || 0} / ${health?.jvmHeapMaxMb || 0} MB`}
-          color={heapPct > 80 ? "text-red-600 bg-red-50 dark:bg-red-900/30" : "text-brand-600 bg-brand-50 dark:bg-brand-900/30"} />
-        <StatCard icon={Zap} label={t('monitoring.cache_hit_rate')} value={cache ? `${(cache.hitRate * 100).toFixed(1)}%` : '—'}
-          color="text-amber-600 bg-amber-50 dark:bg-amber-900/30" />
-        <StatCard icon={Database} label={t('monitoring.cache_entries')} value={String(cache?.entryCount || 0)}
-          color="text-purple-600 bg-purple-50 dark:bg-purple-900/30" />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        {/* Query Cache */}
-        <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-slate-700 dark:text-slate-200">{t('monitoring.query_cache')}</h2>
-            <div className="flex items-center gap-2">
-              <button onClick={handleToggleCache} className="btn-ghost p-1.5" title={cache?.enabled ? t('monitoring.cache_disabled') : t('monitoring.cache_enabled')}>
-                {cache?.enabled
-                  ? <ToggleRight className="w-5 h-5 text-emerald-500" />
-                  : <ToggleLeft className="w-5 h-5 text-slate-400" />}
-              </button>
-              <button onClick={handleClearCache} className="btn-ghost p-1.5 text-red-500" title={t('monitoring.clear_cache')}>
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6 items-start">
+        <section className="card p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-semibold text-slate-800 dark:text-white">{t('monitoring.query_cache')}</h2>
+            <Switch checked={cache.enabled} disabled={busy} title={t('monitoring.toggle_cache')}
+              onChange={enabled => { void run(() => performanceApi.toggleCache(enabled), t(enabled ? 'monitoring.cache_enabled' : 'monitoring.cache_disabled')) }} />
           </div>
+          <p className="mt-1 mb-4 text-sm text-slate-500 dark:text-slate-400">{t('monitoring.cache_desc')}</p>
+          <dl className="space-y-2">
+            <Metric label={t('monitoring.metric.hit_rate')} value={requests ? t('monitoring.hit_rate_value', { percent: formatNumber(cache.hitRate * 100, 1), hits: formatNumber(cache.hitCount), requests: formatNumber(requests) }) : '-'} />
+            <Metric label={t('monitoring.metric.entries')} value={formatNumber(cache.entryCount)} />
+            <Metric label={t('monitoring.metric.est_size')} value={size} />
+            <Metric label={t('monitoring.metric.evictions')} value={formatNumber(cache.evictionCount)} />
+          </dl>
+          <button type="button" className="btn-secondary mt-4" disabled={busy || cache.entryCount === 0} onClick={() => { void run(performanceApi.invalidateCache, t('monitoring.cache_cleared')) }}>
+            <Trash2 className="w-4 h-4" /> {t('monitoring.clear_cache')}
+          </button>
+        </section>
 
-          {cache && (
+        <section className="card p-5">
+          <h2 className="font-semibold text-slate-800 dark:text-white">{t('monitoring.connection_pools')}</h2>
+          <p className="mt-1 mb-4 text-sm text-slate-500 dark:text-slate-400">{t('monitoring.pools_desc')}</p>
+          {connectionPools.length === 0 ? <p className="text-sm text-slate-500 dark:text-slate-400">{t('monitoring.no_pools')}</p> : (
             <div className="space-y-3">
-              <MetricRow label={t('monitoring.metric.status')} value={cache.enabled ? t('common.status.enabled') : t('common.status.disabled')}
-                valueClass={cache.enabled ? 'text-emerald-500' : 'text-red-500'} />
-              <MetricRow label={t('monitoring.metric.hit_rate')} value={`${(cache.hitRate * 100).toFixed(1)}%`} />
-              <MetricRow label={t('monitoring.metric.hits_misses')} value={`${cache.hitCount} / ${cache.missCount}`} />
-              <MetricRow label={t('monitoring.metric.evictions')} value={String(cache.evictionCount)} />
-              <MetricRow label={t('monitoring.metric.entries')} value={String(cache.entryCount)} />
-              <MetricRow label={t('monitoring.metric.est_size')} value={`${(cache.estimatedSizeBytes / 1024).toFixed(0)} KB`} />
-            </div>
-          )}
-        </div>
-
-        {/* Connection Pools */}
-        <div className="card p-5">
-          <h2 className="font-semibold text-slate-700 dark:text-slate-200 mb-4">{t('monitoring.connection_pools')}</h2>
-
-          {!health?.connectionPools?.length ? (
-            <p className="text-sm text-slate-400">{t('monitoring.no_pools')}</p>
-          ) : (
-            <div className="space-y-4">
-              {health.connectionPools.map(pool => {
-                const usage = pool.maxPoolSize > 0 ? (pool.activeConnections / pool.maxPoolSize) * 100 : 0
+              {connectionPools.map(pool => {
+                const usage = pool.maxPoolSize > 0 ? Math.min(100, (pool.activeConnections / pool.maxPoolSize) * 100) : 0
                 return (
-                  <div key={pool.datasourceId} className="border border-surface-200 dark:border-dark-surface-100 rounded-lg p-3">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium text-slate-700 dark:text-slate-300">{pool.datasourceName}</span>
-                      <span className="text-xs text-slate-400">#{pool.datasourceId}</span>
-                    </div>
-                    {/* Usage bar */}
-                    <div className="h-2 bg-surface-100 dark:bg-dark-surface-100 rounded-full mb-2 overflow-hidden">
-                      <div
-                        className={clsx('h-full rounded-full transition-all',
-                          usage > 80 ? 'bg-red-500' : usage > 50 ? 'bg-amber-500' : 'bg-emerald-500'
-                        )}
-                        style={{ width: `${Math.min(usage, 100)}%` }}
-                      />
-                    </div>
-                    <div className="flex justify-between text-xs text-slate-400">
-                      <span>{t('monitoring.pool.active')} {pool.activeConnections} / {pool.maxPoolSize}</span>
-                      <span>{t('monitoring.pool.idle')} {pool.idleConnections}</span>
-                      {pool.waitingThreads > 0 && (
-                        <span className="text-red-500">{t('monitoring.pool.waiting')} {pool.waitingThreads}</span>
+                  <div key={pool.datasourceId} className="p-3 rounded-lg border border-surface-200 dark:border-dark-surface-100">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="min-w-0 text-sm font-medium break-words text-slate-700 dark:text-slate-200">{pool.datasourceName}</span>
+                      {cache.entryCount > 0 && (
+                        <button type="button" disabled={busy} className="btn-ghost px-2 py-1 text-xs shrink-0" onClick={() => { void run(() => performanceApi.invalidateDatasourceCache(pool.datasourceId), t('monitoring.cache_cleared')) }}>
+                          <Trash2 className="w-3.5 h-3.5" /> {t('monitoring.clear_cache')}
+                        </button>
                       )}
+                    </div>
+                    <div className="h-2 mb-2 rounded-full overflow-hidden bg-surface-100 dark:bg-dark-surface-100">
+                      <div className={clsx('h-full rounded-full transition-all', usage > 80 ? 'bg-red-500' : usage > 50 ? 'bg-amber-500' : 'bg-emerald-500')} style={{ width: `${usage}%` }} />
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 text-xs text-slate-500 dark:text-slate-400">
+                      <span>{t('monitoring.pool_active', { active: pool.activeConnections, max: pool.maxPoolSize })}</span>
+                      <span>{t('monitoring.pool_idle', { count: pool.idleConnections })}</span>
+                      {pool.waitingThreads > 0 && <span className="text-red-600 dark:text-red-400">{t('monitoring.pool_waiting', { count: pool.waitingThreads })}</span>}
                     </div>
                   </div>
                 )
               })}
             </div>
           )}
-        </div>
+        </section>
       </div>
 
-      {/* Query Optimizer */}
-      <div className="card p-5">
-        <h2 className="font-semibold text-slate-700 dark:text-slate-200 mb-4">{t('monitoring.query_advisor')}</h2>
-
-        <div className="flex gap-3 mb-3">
-          <input
-            type="number" value={explainDs} onChange={e => setExplainDs(e.target.value)}
-            placeholder="Datasource ID" className="input text-sm w-36"
-          />
-          <div className="flex-1">
-            <textarea
-              value={explainSql} onChange={e => setExplainSql(e.target.value)}
-              placeholder="SELECT * FROM orders WHERE ..."
-              className="input text-sm font-mono h-16 resize-none w-full"
-            />
-          </div>
-          <button onClick={handleExplain} className="btn-primary text-sm self-start">
-            <Search className="w-4 h-4" /> {t('monitoring.explain')}
-          </button>
-        </div>
-
-        {explainResult && (
-          <div className="mt-4 space-y-3">
-            {/* Plan */}
-            <div className="bg-surface-50 dark:bg-dark-surface-100 rounded-lg p-3 font-mono text-xs overflow-x-auto">
-              {explainResult.plan.map((line, i) => (
-                <div key={i} className="text-slate-600 dark:text-slate-400 whitespace-pre">{line}</div>
-              ))}
-            </div>
-
-            {/* Stats */}
-            <div className="flex gap-4 text-sm">
-              {explainResult.estimatedCost != null && (
-                <span className="text-slate-500">Cost: <span className="font-semibold">{explainResult.estimatedCost.toFixed(1)}</span></span>
-              )}
-              {explainResult.estimatedRows != null && (
-                <span className="text-slate-500">Est. rows: <span className="font-semibold">{explainResult.estimatedRows.toLocaleString(formatLocale)}</span></span>
-              )}
-            </div>
-
-            {/* Warnings */}
-            {explainResult.warnings.length > 0 && (
-              <div>
-                <h4 className="text-xs font-medium text-red-500 mb-1">{t('monitoring.warnings')}</h4>
-                {explainResult.warnings.map((w, i) => (
-                  <p key={i} className="text-sm text-red-600 dark:text-red-400">⚠ {w}</p>
-                ))}
-              </div>
-            )}
-
-            {/* Suggestions */}
-            {explainResult.suggestions.length > 0 && (
-              <div>
-                <h4 className="text-xs font-medium text-emerald-500 mb-1">{t('monitoring.suggestions')}</h4>
-                {explainResult.suggestions.map((s, i) => (
-                  <p key={i} className="text-sm text-emerald-600 dark:text-emerald-400">💡 {s}</p>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      <QueryLogCard />
+      <PlanCard />
     </div>
   )
 }
 
-function StatCard({ icon: Icon, label, value, color }: {
-  icon: React.ElementType; label: string; value: string; color: string
-}) {
+function StatCard({ icon: Icon, label, value, color }: { icon: ElementType; label: string; value: string; color: string }) {
   return (
     <div className="card p-4 flex items-center gap-4">
-      <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${color}`}>
-        <Icon className="w-5 h-5" />
-      </div>
-      <div>
+      <div className={clsx('w-10 h-10 rounded-lg flex items-center justify-center shrink-0', color)}><Icon className="w-5 h-5" /></div>
+      <div className="min-w-0">
         <p className="text-lg font-bold text-slate-800 dark:text-white">{value}</p>
         <p className="text-xs text-slate-500 dark:text-slate-400">{label}</p>
       </div>
@@ -234,11 +161,11 @@ function StatCard({ icon: Icon, label, value, color }: {
   )
 }
 
-function MetricRow({ label, value, valueClass }: { label: string; value: string; valueClass?: string }) {
+function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex justify-between text-sm">
-      <span className="text-slate-500 dark:text-slate-400">{label}</span>
-      <span className={clsx('font-medium text-slate-700 dark:text-slate-300', valueClass)}>{value}</span>
+    <div className="flex justify-between gap-4 text-sm">
+      <dt className="text-slate-500 dark:text-slate-400">{label}</dt>
+      <dd className="font-medium text-right text-slate-700 dark:text-slate-200">{value}</dd>
     </div>
   )
 }

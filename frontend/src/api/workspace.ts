@@ -88,7 +88,7 @@ export const workspaceApi = {
   createFolder: (data: { name: string; parentId?: number; icon?: string; color?: string }) =>
     api.post<FolderDto>('/workspace/folders', data).then(r => r.data),
 
-  updateFolder: (id: number, data: { name?: string; parentId?: number; icon?: string; color?: string; isShared?: boolean }) =>
+  updateFolder: (id: number, data: { name?: string; parentId?: number; moveToRoot?: boolean; icon?: string; color?: string; isShared?: boolean }) =>
     api.put<FolderDto>(`/workspace/folders/${id}`, data).then(r => r.data),
 
   deleteFolder: (id: number) =>

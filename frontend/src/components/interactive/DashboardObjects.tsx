@@ -1,5 +1,10 @@
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ImageOff } from 'lucide-react'
 import { useThemeStore } from '@/store/themeStore'
+import type { WidgetData } from '@/types'
+import { formatLocale } from '@/utils/formatLocale'
+import { escapeHtml, safeImageUrl, safeUrl, sanitizeHtml } from '@/utils/sanitizeHtml'
 
 // ═══════════════════════════════════════════
 //  Web Page Widget (iframe embed)
@@ -13,7 +18,8 @@ interface WebPageWidgetProps {
 
 export function WebPageWidget({ url, title, allowFullscreen = true }: WebPageWidgetProps) {
   const { t } = useTranslation()
-  if (!url) {
+  const src = safeUrl(url)
+  if (!src) {
     return (
       <div className="h-full flex items-center justify-center text-slate-400 text-sm">
         {t('interactive.dashboard.no_url')}
@@ -30,7 +36,7 @@ export function WebPageWidget({ url, title, allowFullscreen = true }: WebPageWid
       )}
       <div className="flex-1 min-h-0 rounded-lg overflow-hidden border border-surface-200 dark:border-dark-surface-100">
         <iframe
-          src={url}
+          src={src}
           title={title || t('interactive.dashboard.embedded_content')}
           className="w-full h-full border-0"
           sandbox="allow-scripts allow-same-origin allow-popups"
@@ -111,9 +117,6 @@ export function DividerWidget({
 // ═══════════════════════════════════════════
 //  Rich Text Widget (enhanced TEXT)
 // ═══════════════════════════════════════════
-
-import type { WidgetData } from '@/types'
-import { formatLocale } from '@/utils/formatLocale'
 
 interface RichTextWidgetProps {
   content: string
@@ -200,7 +203,9 @@ function interpolateContent(content: string, data?: WidgetData): string {
   return withConditionals.replace(PLACEHOLDER_RE, (match, colName, format) => {
     const trimmed = String(colName).trim()
     if (!(trimmed in row)) return match  // leave unknown placeholders as-is
-    return formatPlaceholderValue(row[trimmed], format)
+    // Markup made by the query stays markup (cleaned later); any other value is text
+    const text = formatPlaceholderValue(row[trimmed], format)
+    return /<[a-z][^>]*>/i.test(text) ? text : escapeHtml(text)
   })
 }
 
@@ -243,43 +248,60 @@ function readableOnDark(color: string): boolean {
   return rgb ? contrastRatio(rgb, DARK_THEME_BG) >= MIN_CONTRAST : true
 }
 
-// Widget HTML may hardcode an inline `color:` that overrides the theme-aware
-// `prose dark:prose-invert` color and turns unreadable in dark theme (dark text
-// on dark background). In dark theme, drop only those `color` declarations whose
-// contrast against the dark background is too low, so `prose` supplies a readable
-// color; accent colors (green/red/...) keep enough contrast and stay untouched.
+// Widget HTML may hardcode an inline `color:` that overrides the theme color
+// and turns unreadable in dark theme (dark text on dark background). In dark theme,
+// drop only those `color` declarations whose contrast against the dark background
+// is too low; accent colors (green/red/...) keep enough contrast and stay untouched.
 function dropUnreadableInlineColors(html: string): string {
   return html.replace(/([;\s"'{])color\s*:\s*([^;"'}]+)/gi, (match, pre: string, value: string) =>
     readableOnDark(value) ? match : pre
   )
 }
 
+// Look of tags without a style of their own: the CSS reset takes sizes, bullets and margins away.
+// Inline styles of the widget win, and a heading with its own font size is left alone.
+const RICH_TEXT = [
+  '[&_:is(h1,h2,h3,h4,h5,h6):not([style*=font-size])]:font-semibold',
+  '[&_:is(h1,h2,h3,h4,h5,h6):not([style*=font-size])]:leading-tight',
+  '[&_:is(h1,h2,h3,h4,h5,h6):not([style*=font-size])]:mb-[0.4em]',
+  '[&_:is(h1,h2,h3,h4,h5,h6):not([style*=font-size],:first-child)]:mt-[0.8em]',
+  '[&_h1:not([style*=font-size])]:text-[1.7em] [&_h2:not([style*=font-size])]:text-[1.4em]',
+  '[&_h3:not([style*=font-size])]:text-[1.2em] [&_h4:not([style*=font-size])]:text-[1.05em]',
+  '[&_ul]:list-disc [&_ol]:list-decimal [&_:is(ul,ol)]:ps-5 [&_:is(ul,ol)]:my-1',
+  '[&_:is(th,td)]:px-2 [&_:is(th,td)]:py-1 [&_:is(th,td)]:border-b [&_:is(th,td)]:border-surface-200 dark:[&_:is(th,td)]:border-dark-surface-100',
+  '[&_th]:text-start [&_th]:font-semibold',
+  '[&_a]:text-brand-600 dark:[&_a]:text-brand-400 [&_a]:underline [&_a]:underline-offset-2',
+  '[&_blockquote]:border-s-4 [&_blockquote]:border-surface-300 dark:[&_blockquote]:border-dark-surface-200 [&_blockquote]:ps-3',
+  '[&_code]:px-1 [&_code]:rounded-sm [&_code]:bg-surface-100 dark:[&_code]:bg-dark-surface-100',
+  '[&_img]:inline-block',
+].join(' ')
+
 export function RichTextWidget({ content, style, data }: RichTextWidgetProps) {
   const isDark = useThemeStore(s => s.isDark)
   const widgetColor = style?.color as string | undefined
   const customStyle: React.CSSProperties = {
     fontSize: style?.fontSize ? `${style.fontSize}px` : undefined,
-    // Drop a widget-level color that is unreadable in dark theme so prose's
-    // theme color applies instead.
+    // Drop a widget-level color that is unreadable in dark theme: the theme color applies instead.
     color: widgetColor && (!isDark || readableOnDark(widgetColor)) ? widgetColor : undefined,
     backgroundColor: style?.backgroundColor as string | undefined,
     textAlign: (style?.textAlign as 'left' | 'center' | 'right') || undefined,
     padding: style?.padding ? `${style.padding}px` : undefined,
   }
 
-  const rendered = data ? interpolateContent(content, data) : content
-  const themedHtml = isDark ? dropUnreadableInlineColors(rendered) : rendered
+  const html = useMemo(() => {
+    const rendered = data ? interpolateContent(content, data) : content
+    return sanitizeHtml(isDark ? dropUnreadableInlineColors(rendered) : rendered)
+  }, [content, data, isDark])
 
-  // style.verticalAlign = 'top': long texts start at the top and scroll inside the widget.
-  const alignTop = style?.verticalAlign === 'top'
-
+  // The text is centered while it fits and scrolls when it does not; style.verticalAlign = 'top' starts it at the top
+  const atTop = style?.verticalAlign === 'top'
   return (
-    <div className={alignTop ? 'h-full flex items-start overflow-auto p-4' : 'h-full flex items-center p-4'}>
+    <div className={`h-full flex overflow-auto px-8 ${atTop ? 'py-8' : 'py-1'}`}>
       <div
         dir="auto"
-        className="prose dark:prose-invert text-sm w-full max-w-none"
+        className={`${RICH_TEXT} ${atTop ? '' : 'my-auto'} text-sm w-full text-slate-700 dark:text-slate-200`}
         style={customStyle}
-        dangerouslySetInnerHTML={{ __html: themedHtml }}
+        dangerouslySetInnerHTML={{ __html: html }}
       />
     </div>
   )
@@ -298,9 +320,19 @@ interface ImageWidgetProps {
 }
 
 export function ImageWidget({ src, alt, linkUrl, fit = 'contain', borderRadius = 0 }: ImageWidgetProps) {
+  const { t } = useTranslation()
+  const source = safeImageUrl(src)
+  const link = safeUrl(linkUrl)
+  if (!source) {
+    return (
+      <div className="h-full flex items-center justify-center gap-2 text-slate-400 text-sm">
+        <ImageOff className="w-5 h-5" /> {t('interactive.dashboard.no_image')}
+      </div>
+    )
+  }
   const img = (
     <img
-      src={src}
+      src={source}
       alt={alt || ''}
       className="max-w-full max-h-full"
       style={{
@@ -312,42 +344,11 @@ export function ImageWidget({ src, alt, linkUrl, fit = 'contain', borderRadius =
 
   return (
     <div className="h-full flex items-center justify-center p-2">
-      {linkUrl ? (
-        <a href={linkUrl} target="_blank" rel="noopener noreferrer" className="hover:opacity-80 transition-opacity">
+      {link ? (
+        <a href={link} target="_blank" rel="noopener noreferrer" className="hover:opacity-80 transition-opacity">
           {img}
         </a>
       ) : img}
-    </div>
-  )
-}
-
-// ═══════════════════════════════════════════
-//  Download Button Widget
-// ═══════════════════════════════════════════
-
-interface DownloadButtonWidgetProps {
-  reportId: number
-  format: string
-  label?: string
-  color?: string
-}
-
-export function DownloadButtonWidget({ reportId, format, label, color }: DownloadButtonWidgetProps) {
-  const handleDownload = async () => {
-    const { exportApi } = await import('@/api/export')
-    exportApi.exportAndSave(reportId, format)
-  }
-
-  return (
-    <div className="h-full flex items-center justify-center p-2">
-      <button
-        onClick={handleDownload}
-        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm
-          shadow-xs hover:shadow-md active:scale-[0.98] transition-all text-white"
-        style={{ backgroundColor: color || '#10b981' }}
-      >
-        ⬇ {label || `Download ${format.toUpperCase()}`}
-      </button>
     </div>
   )
 }

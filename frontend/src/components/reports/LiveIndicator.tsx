@@ -1,65 +1,58 @@
-import { Radio, Wifi, WifiOff, Loader2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Loader2, Radio, RotateCw, WifiOff } from 'lucide-react'
+import clsx from 'clsx'
+import { formatRelative } from '@/components/common/dates'
 import type { LiveStatus } from '@/hooks/useLiveData'
-import dayjs from 'dayjs'
-import relativeTime from 'dayjs/plugin/relativeTime'
-import { formatLocale } from '@/utils/formatLocale'
-
-dayjs.extend(relativeTime)
 
 interface LiveIndicatorProps {
   status: LiveStatus
   lastUpdate: number | null
   enabled: boolean
   onToggle: (enabled: boolean) => void
-  onReconnect?: () => void
+  onReconnect: () => void
 }
 
-const STATUS_CONFIG: Record<LiveStatus, { color: string; labelKey: string; icon: typeof Radio }> = {
-  connected:    { color: 'text-emerald-500', labelKey: 'live.connected',    icon: Radio },
-  connecting:   { color: 'text-amber-500',   labelKey: 'live.connecting',   icon: Loader2 },
-  disconnected: { color: 'text-slate-400',   labelKey: 'live.disconnected', icon: WifiOff },
-  error:        { color: 'text-red-500',     labelKey: 'live.error',        icon: WifiOff },
+const STATUS: Record<LiveStatus, { labelKey: string; icon: typeof Radio; tone: string }> = {
+  connected:    { labelKey: 'live.connected',    icon: Radio,   tone: 'bg-emerald-50 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-200 ring-1 ring-emerald-200 dark:ring-emerald-700' },
+  connecting:   { labelKey: 'live.connecting',   icon: Loader2, tone: 'bg-amber-50 dark:bg-amber-900 text-amber-700 dark:text-amber-200 ring-1 ring-amber-200 dark:ring-amber-700' },
+  disconnected: { labelKey: 'live.disconnected', icon: WifiOff, tone: 'bg-surface-200 dark:bg-dark-surface-100 text-slate-600 dark:text-slate-300' },
+  error:        { labelKey: 'live.error',        icon: WifiOff, tone: 'bg-red-50 dark:bg-red-900 text-red-700 dark:text-red-200 ring-1 ring-red-200 dark:ring-red-700' },
 }
 
 export default function LiveIndicator({ status, lastUpdate, enabled, onToggle, onReconnect }: LiveIndicatorProps) {
   const { t } = useTranslation()
-  const config = STATUS_CONFIG[status]
-  const Icon = config.icon
-  const isAnimating = status === 'connecting'
-  const isLive = status === 'connected'
+  const { labelKey, icon, tone } = STATUS[status]
+  const Icon = enabled ? icon : Radio
 
+  // "5 minutes ago" grows old on the screen
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!enabled || !lastUpdate) return
+    const id = setInterval(() => tick(n => n + 1), 30_000)
+    return () => clearInterval(id)
+  }, [enabled, lastUpdate])
+
+  const updated = enabled && lastUpdate ? t('live.last_update', { time: formatRelative(lastUpdate) }) : undefined
   return (
-    <div className="flex items-center gap-2">
-      {/* Toggle */}
+    <div className="flex items-center gap-1">
       <button
+        type="button"
         onClick={() => onToggle(!enabled)}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
-          enabled
-            ? isLive
-              ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 ring-1 ring-emerald-200 dark:ring-emerald-800'
-              : 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 ring-1 ring-amber-200 dark:ring-amber-800'
-            : 'bg-surface-100 dark:bg-dark-surface-100 text-slate-500 dark:text-slate-400'
-        }`}
-        title={enabled ? `${t(config.labelKey)}${lastUpdate ? ` · ${t('live.last_update', { time: dayjs(lastUpdate).fromNow() })}` : ''}` : t('live.enable')}
+        aria-pressed={enabled}
+        className={clsx('h-8 flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium transition-colors',
+          enabled ? tone : 'bg-surface-200 dark:bg-dark-surface-100 text-slate-700 dark:text-slate-200 hover:bg-surface-300 dark:hover:bg-dark-surface-200')}
+        title={[t(enabled ? 'live.disable' : 'live.enable'), updated].filter(Boolean).join('. ')}
       >
-        <Icon className={`w-3.5 h-3.5 ${config.color} ${isAnimating ? 'animate-spin' : ''} ${isLive ? 'animate-pulse' : ''}`} />
-        {enabled ? t(config.labelKey) : t('live.connected')}
+        <Icon className={clsx('w-3.5 h-3.5', enabled && status === 'connecting' && 'animate-spin', enabled && status === 'connected' && 'animate-pulse')} />
+        <span className={clsx(!enabled && 'max-lg:sr-only')}>{enabled ? t(labelKey) : t('live.mode')}</span>
       </button>
-
-      {/* Reconnect button on error */}
-      {enabled && status === 'error' && onReconnect && (
-        <button onClick={onReconnect} className="btn-ghost text-xs p-1" title={t('live.reconnect')}>
-          <Wifi className="w-3.5 h-3.5" />
+      {enabled && status === 'error' && (
+        <button type="button" onClick={onReconnect} className="btn-ghost h-8 px-2" title={t('live.reconnect')} aria-label={t('live.reconnect')}>
+          <RotateCw className="w-3.5 h-3.5" />
         </button>
       )}
-
-      {/* Last update time */}
-      {enabled && lastUpdate && (
-        <span className="text-xs text-slate-400" title={new Date(lastUpdate).toLocaleTimeString(formatLocale)}>
-          {dayjs(lastUpdate).fromNow()}
-        </span>
-      )}
+      {updated && <span className="text-xs text-slate-500 dark:text-slate-400 max-lg:hidden">{updated}</span>}
     </div>
   )
 }
