@@ -5,6 +5,7 @@ import com.datorio.model.dto.*
 import com.datorio.repository.BookmarkRepository
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.module.kotlin.readValue
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -15,72 +16,75 @@ class BookmarkService(
     private val objectMapper: ObjectMapper
 ) {
 
-    @Transactional
-    fun create(request: BookmarkCreateRequest, userId: Long): BookmarkResponse {
-        // If setting as default, unset other defaults
-        if (request.isDefault) {
-            val existing = bookmarkRepo.findByReportIdAndIsDefaultTrue(request.reportId)
-            if (existing != null) {
-                existing.isDefault = false
-                bookmarkRepo.save(existing)
-            }
-        }
+    /** Who asks: rows written by earlier versions keep the hash of the user name instead of the user id. */
+    class Owner(val userId: Long, username: String, val canEditReports: Boolean) {
+        val ids: List<Long> = listOf(userId, username.hashCode().toLong())
+    }
 
+    @Transactional
+    fun create(request: BookmarkCreateRequest, owner: Owner): BookmarkResponse {
+        require(request.name.isNotBlank()) { "Bookmark name is required" }
         val bookmark = Bookmark(
             reportId = request.reportId,
             name = request.name,
             description = request.description,
             parameters = objectMapper.writeValueAsString(request.parameters),
             filters = objectMapper.writeValueAsString(request.filters),
-            isDefault = request.isDefault,
             isShared = request.isShared,
-            createdBy = userId
+            createdBy = owner.userId
         )
+        if (request.isDefault) makeDefault(bookmark, owner)
         return toResponse(bookmarkRepo.save(bookmark))
     }
 
     @Transactional
-    fun update(id: Long, request: BookmarkUpdateRequest): BookmarkResponse {
-        val bookmark = bookmarkRepo.findById(id)
-            .orElseThrow { IllegalArgumentException("Bookmark not found: $id") }
-
+    fun update(id: Long, request: BookmarkUpdateRequest, owner: Owner): BookmarkResponse {
+        val bookmark = findChangeable(id, owner)
         request.name?.let { bookmark.name = it }
         request.description?.let { bookmark.description = it }
         request.parameters?.let { bookmark.parameters = objectMapper.writeValueAsString(it) }
         request.filters?.let { bookmark.filters = objectMapper.writeValueAsString(it) }
-        request.isDefault?.let { isDefault ->
-            if (isDefault) {
-                val existing = bookmarkRepo.findByReportIdAndIsDefaultTrue(bookmark.reportId)
-                if (existing != null && existing.id != id) {
-                    existing.isDefault = false
-                    bookmarkRepo.save(existing)
-                }
-            }
-            bookmark.isDefault = isDefault
-        }
         request.isShared?.let { bookmark.isShared = it }
+        if (request.isDefault ?: bookmark.isDefault) makeDefault(bookmark, owner) else bookmark.isDefault = false
         bookmark.updatedAt = Instant.now()
-
         return toResponse(bookmarkRepo.save(bookmark))
     }
 
-    fun getById(id: Long): BookmarkResponse {
-        return toResponse(bookmarkRepo.findById(id)
-            .orElseThrow { IllegalArgumentException("Bookmark not found: $id") })
+    /** A private default is opened for its owner only, a shared one for everybody without an own default. */
+    private fun makeDefault(bookmark: Bookmark, owner: Owner) {
+        if (bookmark.isShared && !owner.canEditReports) {
+            throw AccessDeniedException("Only a report editor may set the default view for everybody")
+        }
+        bookmarkRepo.findByReportIdAndIsDefaultTrue(bookmark.reportId)
+            .filter { it.id != bookmark.id && it.isShared == bookmark.isShared && (it.isShared || it.createdBy in owner.ids) }
+            .forEach { it.isDefault = false; bookmarkRepo.save(it) }
+        bookmark.isDefault = true
     }
 
-    fun listForReport(reportId: Long, userId: Long): List<BookmarkResponse> {
-        return bookmarkRepo.findAccessibleBookmarks(reportId, userId).map { toResponse(it) }
+    fun getById(id: Long, owner: Owner): BookmarkResponse {
+        val bookmark = find(id)
+        if (!bookmark.isShared && bookmark.createdBy !in owner.ids) throw AccessDeniedException("No access to bookmark $id")
+        return toResponse(bookmark)
     }
 
-    fun getDefaultBookmark(reportId: Long): BookmarkResponse? {
-        return bookmarkRepo.findByReportIdAndIsDefaultTrue(reportId)?.let { toResponse(it) }
-    }
+    fun listForReport(reportId: Long, owner: Owner): List<BookmarkResponse> =
+        bookmarkRepo.findAccessibleBookmarks(reportId, owner.ids).map { toResponse(it) }
+
+    fun getDefaultBookmark(reportId: Long, owner: Owner): BookmarkResponse? =
+        bookmarkRepo.findAccessibleBookmarks(reportId, owner.ids).filter { it.isDefault }
+            .minByOrNull { it.isShared }?.let { toResponse(it) }
 
     @Transactional
-    fun delete(id: Long) {
-        require(bookmarkRepo.existsById(id)) { "Bookmark not found: $id" }
-        bookmarkRepo.deleteById(id)
+    fun delete(id: Long, owner: Owner) = bookmarkRepo.delete(findChangeable(id, owner))
+
+    private fun find(id: Long): Bookmark =
+        bookmarkRepo.findById(id).orElseThrow { NoSuchElementException("Bookmark not found: $id") }
+
+    private fun findChangeable(id: Long, owner: Owner): Bookmark {
+        val bookmark = find(id)
+        val allowed = bookmark.createdBy in owner.ids || (bookmark.isShared && owner.canEditReports)
+        if (!allowed) throw AccessDeniedException("Bookmark $id belongs to another user")
+        return bookmark
     }
 
     private fun toResponse(b: Bookmark): BookmarkResponse {

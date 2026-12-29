@@ -6,7 +6,7 @@ import MultiLayerChart from '@/components/charts/MultiLayerChart'
 import TableWidget from '@/components/charts/TableWidget'
 import KpiCard from '@/components/charts/KpiCard'
 import FilterWidget from '@/components/charts/FilterWidget'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Loader2 } from 'lucide-react'
 import ButtonWidget from '@/components/interactive/ButtonWidget'
 import type { ButtonConfig } from '@/api/controls'
 import { WebPageWidget, SpacerWidget, DividerWidget, RichTextWidget, ImageWidget } from '@/components/interactive/DashboardObjects'
@@ -18,20 +18,26 @@ interface Props {
   // The report is being rendered: a widget without data says so instead of "no data"
   loading?: boolean
   layers?: ChartLayerItem[]
-  layerData?: Record<number, WidgetData>
   onChartClick?: (data: Record<string, unknown>) => void
+  // The pointer is over an element or a row; null when it left
+  onHover?: (data: Record<string, unknown> | null) => void
   highlightField?: string
   highlightValue?: unknown
-  drillActions?: any[]
   onDrillDown?: (data: Record<string, unknown>) => void
   reportId?: number
   onToggleWidgets?: (widgetIds: number[]) => void
-  onApplyFilter?: (field: string, value: string) => void
+  // Values of a FILTER widget or a filter button by parameter name, '' clears one
+  onApplyFilter?: (values: Record<string, string>) => void
+  onExport?: (format: string) => Promise<void> | void
   annotations?: AnnotationItem[]
   tooltipConfig?: TooltipConfigItem
   onWidgetDisplay?: (widgetId: number, state: { columns: string[]; rows: Record<string, unknown>[] }) => void
   // Applied parameter values of the report, used by RUN_JOB buttons
   reportParams?: Record<string, unknown>
+  // Values in use, the defaults included, shown by FILTER widgets
+  filterValues?: Record<string, unknown>
+  // The parameter of a FILTER widget must have a value
+  filterRequired?: boolean
   // Called when the job of a RUN_JOB button is over
   onJobFinished?: () => void
   // Why a button is unavailable now
@@ -73,13 +79,15 @@ function interpolateTitle(title: string | undefined, data: WidgetData | undefine
 }
 
 export default function WidgetRenderer({
-  widget, loading = false, layers = [], layerData = {},
-  onChartClick, highlightField, highlightValue,
+  widget, loading = false, layers = [],
+  onChartClick, onHover, highlightField, highlightValue,
   onDrillDown,
-  reportId, onToggleWidgets, onApplyFilter,
+  reportId, onToggleWidgets, onApplyFilter, onExport,
   annotations, tooltipConfig,
   onWidgetDisplay,
   reportParams,
+  filterValues,
+  filterRequired,
   onJobFinished,
   buttonBlockedReason,
 }: Props) {
@@ -95,8 +103,8 @@ export default function WidgetRenderer({
   if (widget.error) {
     return (
       <div className="h-full flex flex-col items-center justify-center text-red-500 dark:text-red-400 text-sm">
-        <AlertTriangle className="w-6 h-6 mb-2" />
-        <p>{widget.error}</p>
+        <AlertTriangle className="w-6 h-6 mb-2 shrink-0" />
+        <p className="max-w-full max-h-full overflow-y-auto px-2 text-center break-words">{widget.error}</p>
       </div>
     )
   }
@@ -113,6 +121,7 @@ export default function WidgetRenderer({
         blockedReason={buttonBlockedReason}
         onToggleWidgets={onToggleWidgets}
         onApplyFilter={onApplyFilter}
+        onExport={onExport}
       />
     )
   }
@@ -160,7 +169,8 @@ export default function WidgetRenderer({
       return <ImageWidget src={config.src || config.url || ''} alt={resolvedTitle} linkUrl={config.linkUrl} fit={config.fit} borderRadius={config.borderRadius} />
     }
     return (
-      <div className="h-full flex items-center justify-center text-slate-400 text-sm">
+      <div className="h-full flex items-center justify-center gap-2 text-slate-400 text-sm">
+        {loading && <Loader2 className="w-4 h-4 animate-spin" />}
         {loading ? t('common.loading') : t('common.no_data')}
       </div>
     )
@@ -174,11 +184,12 @@ export default function WidgetRenderer({
           chartConfig={widget.chartConfig}
           title={resolvedTitle}
           layers={layers}
-          layerData={layerData}
+          layerData={widget.layerData}
           onChartClick={(data) => {
             onChartClick?.(data)
             if (onDrillDown) onDrillDown(data)
           }}
+          onHover={onHover}
           highlightField={highlightField}
           highlightValue={highlightValue}
           annotations={annotations}
@@ -192,6 +203,9 @@ export default function WidgetRenderer({
           title={resolvedTitle}
           chartConfig={widget.chartConfig}
           clickable={!!onChartClick}
+          onRowHover={onHover}
+          highlightField={highlightField}
+          highlightValue={highlightValue}
           onRowClick={(row) => {
             onChartClick?.(row)
             if (onDrillDown) onDrillDown(row)
@@ -202,7 +216,16 @@ export default function WidgetRenderer({
     case 'KPI':
       return <KpiCard data={widget.data} title={resolvedTitle} chartConfig={widget.chartConfig} />
     case 'FILTER':
-      return <FilterWidget data={widget.data} chartConfig={widget.chartConfig} onApplyFilter={onApplyFilter} />
+      return (
+        <FilterWidget
+          data={widget.data}
+          title={resolvedTitle}
+          chartConfig={widget.chartConfig}
+          params={filterValues}
+          required={filterRequired}
+          onApplyFilter={onApplyFilter}
+        />
+      )
     default:
       return <TableWidget data={widget.data} title={resolvedTitle} chartConfig={widget.chartConfig} />
   }

@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { ButtonConfig, controlsApi } from '@/api/controls'
 import { JobProgress, jobRunKey, useJobRunStore } from '@/store/useJobRunStore'
-import { exportApi } from '@/api/export'
+import { confirmDialog } from '@/components/common/confirmStore'
+import { safeUrl } from '@/utils/sanitizeHtml'
 import {
   ArrowRight, Eye, Filter, Download, ExternalLink, MousePointerClick, Play, Loader2
 } from 'lucide-react'
@@ -40,7 +41,9 @@ interface ButtonWidgetProps {
   // Why the button is unavailable now (requiredParams, requireRowsIn), shown under it
   blockedReason?: string
   onToggleWidgets?: (widgetIds: number[]) => void
-  onApplyFilter?: (field: string, value: string) => void
+  onApplyFilter?: (values: Record<string, string>) => void
+  // Downloads the report as a file
+  onExport?: (format: string) => Promise<void> | void
 }
 
 function formatElapsed(ms: number): string {
@@ -57,12 +60,13 @@ function parseTime(value?: string | null): number | undefined {
 }
 
 export default function ButtonWidget({
-  config, reportId, widgetId, reportParams, onJobFinished, blockedReason, onToggleWidgets, onApplyFilter
+  config, reportId, widgetId, reportParams, onJobFinished, blockedReason, onToggleWidgets, onApplyFilter, onExport
 }: ButtonWidgetProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [toggled, setToggled] = useState(false)
   const [starting, setStarting] = useState(false)
+  const [exporting, setExporting] = useState(false)
   // The run lives in the store, so a tab change (the widget is unmounted and mounted again) keeps it
   const jobKey = jobRunKey(reportId, widgetId)
   const job = useJobRunStore(s => s.jobs[jobKey] ?? null)
@@ -132,13 +136,17 @@ export default function ButtonWidget({
     return () => clearInterval(id)
   }, [jobActive])
 
-  const runJob = () => {
+  const runJob = async () => {
     if (starting || jobActive) return
     if (!reportId || !widgetId) {
       toast.error(t('interactive.button.run_job_unavailable'))
       return
     }
-    if (!window.confirm(config.confirmText || t('interactive.button.run_job_confirm'))) return
+    const agreed = await confirmDialog({
+      title: config.label || t('interactive.button.default_label'),
+      message: config.confirmText || t('interactive.button.run_job_confirm'),
+    })
+    if (!agreed) return
     setStarting(true)
     controlsApi.runJob(reportId, widgetId, reportParams || {})
       .then(res => {
@@ -172,16 +180,14 @@ export default function ButtonWidget({
         break
 
       case 'FILTER':
-        if (config.filterField && config.filterValue && onApplyFilter) {
-          onApplyFilter(config.filterField, config.filterValue)
-        }
+        // Without a value the button clears the filter
+        if (config.filterField) onApplyFilter?.({ [config.filterField]: String(config.filterValue ?? '') })
         break
 
       case 'EXPORT':
-        if (config.exportFormat) {
-          exportApi.exportAndSave(reportId, config.exportFormat)
-            .then(() => toast.success(t('interactive.button.export_started', { format: config.exportFormat })))
-            .catch(() => toast.error(t('interactive.button.export_failed')))
+        if (onExport) {
+          setExporting(true)
+          Promise.resolve(onExport(config.exportFormat || 'EXCEL')).finally(() => setExporting(false))
         }
         break
 
@@ -191,17 +197,16 @@ export default function ButtonWidget({
 
       case 'URL':
         if (config.url) {
-          if (config.openInNewTab !== false) {
-            window.open(config.url, '_blank', 'noopener')
-          } else {
-            window.location.href = config.url
-          }
+          const url = safeUrl(config.url)
+          if (!url) toast.error(t('interactive.button.bad_url'))
+          else if (config.openInNewTab !== false) window.open(url, '_blank', 'noopener')
+          else window.location.href = url
         }
         break
     }
   }
 
-  const busy = starting || jobActive
+  const busy = starting || jobActive || exporting
   const Icon = busy ? Loader2 : (iconMap[(config.buttonType || 'show_hide').toLowerCase()] || MousePointerClick)
   const size = sizeClasses[config.size || 'medium'] || sizeClasses.medium
   const colorClasses: Record<string, string> = {
@@ -245,6 +250,7 @@ export default function ButtonWidget({
   return (
     <div className="h-full flex flex-col items-center justify-center gap-1.5">
       <button
+        type="button"
         onClick={handleClick}
         disabled={busy || !!reason}
         title={reason}

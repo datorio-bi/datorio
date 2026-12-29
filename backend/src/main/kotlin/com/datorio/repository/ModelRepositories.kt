@@ -11,7 +11,7 @@ import org.springframework.stereotype.Repository
 @Repository
 interface DataModelRepository : JpaRepository<DataModel, Long> {
     fun findByOwnerId(ownerId: Long): List<DataModel>
-    fun findByDatasourceId(datasourceId: Long): List<DataModel>
+    fun countByDatasourceId(datasourceId: Long): Long
     fun findByIsPublishedTrue(): List<DataModel>
 
     @Query("SELECT m FROM DataModel m WHERE m.ownerId = :userId OR m.isPublished = true")

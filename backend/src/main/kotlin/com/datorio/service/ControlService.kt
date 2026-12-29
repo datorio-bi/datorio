@@ -5,6 +5,7 @@ import com.datorio.model.*
 import com.datorio.model.dto.*
 import com.datorio.repository.*
 import com.datorio.query.ReadOnlySql
+import com.datorio.query.SqlIdentifiers
 import com.datorio.query.compiler.ParameterResolver
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.module.kotlin.readValue
@@ -157,7 +158,7 @@ class ControlService(
             )
         } catch (e: Exception) {
             log.error("Failed to load options for parameter {}: {}", parameterName, e.message)
-            ParameterOptionsResponse(parameterName, emptyList())
+            ParameterOptionsResponse(parameterName, emptyList(), error = e.message)
         }
     }
 
@@ -185,8 +186,10 @@ class ControlService(
 
         val baseQuery = resolveOptionsQuery(ds, control.optionsQuery!!, parentValues)
 
-        // Sanitize inputs to prevent injection (column name must be a simple identifier)
-        val safeCol = columnName.replace(Regex("[^A-Za-z0-9_]"), "")
+        // The column name comes from the browser: quoted, it can only be a column of the options query
+        if (columnName.isBlank()) return ParameterOptionsResponse(parameterName, emptyList())
+        val safeCol = SqlIdentifiers.quote(ds.type, columnName)
+        val safeLimit = limit.coerceIn(1, 1000)
         val safeSearch = ParameterResolver(ds.type).resolve(":q", mapOf("q" to searchQuery))
         val condition = when (ds.type) {
             DataSourceType.CLICKHOUSE -> "positionCaseInsensitive(toString($safeCol), $safeSearch) > 0"
@@ -196,11 +199,11 @@ class ControlService(
         val wrappedQuery = """
             SELECT $safeCol FROM ($baseQuery) AS _opts
             WHERE $condition
-            LIMIT $limit
+            LIMIT $safeLimit
         """.trimIndent()
 
         return try {
-            val result = connectionManager.executeQuery(ds, wrappedQuery, limit)
+            val result = connectionManager.executeQuery(ds, wrappedQuery, safeLimit)
             val firstCol = result.columns.firstOrNull()?.name
             val options = result.rows.mapNotNull { row ->
                 (if (firstCol != null) row[firstCol] else null)?.toString()?.takeIf { it.isNotBlank() }
@@ -208,7 +211,7 @@ class ControlService(
             ParameterOptionsResponse(parameterName, options, false, columnName)
         } catch (e: Exception) {
             log.error("Failed to search options for parameter {}: {}", parameterName, e.message)
-            ParameterOptionsResponse(parameterName, emptyList())
+            ParameterOptionsResponse(parameterName, emptyList(), error = e.message)
         }
     }
 

@@ -2,33 +2,42 @@ package com.datorio.controller
 
 import com.datorio.model.dto.*
 import com.datorio.service.ControlService
+import com.datorio.service.ReportAccess
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
 import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.security.core.Authentication
 
 @RestController
 @RequestMapping("/controls")
 class ControlController(
-    private val controlService: ControlService
+    private val controlService: ControlService,
+    private val reportAccess: ReportAccess
 ) {
 
     // ─── Global Filter Config ───
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/filters/{reportId}")
-    fun getFilters(@PathVariable reportId: Long): ResponseEntity<List<GlobalFilterConfigResponse>> =
-        ResponseEntity.ok(controlService.getFiltersForReport(reportId))
+    fun getFilters(@PathVariable reportId: Long, auth: Authentication): ResponseEntity<List<GlobalFilterConfigResponse>> {
+        reportAccess.requireOpen(reportId, auth)
+        return ResponseEntity.ok(controlService.getFiltersForReport(reportId))
+    }
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/filters/{reportId}/active")
-    fun getActiveFilters(@PathVariable reportId: Long): ResponseEntity<List<GlobalFilterConfigResponse>> =
-        ResponseEntity.ok(controlService.getActiveFilters(reportId))
+    fun getActiveFilters(@PathVariable reportId: Long, auth: Authentication): ResponseEntity<List<GlobalFilterConfigResponse>> {
+        reportAccess.requireOpen(reportId, auth)
+        return ResponseEntity.ok(controlService.getActiveFilters(reportId))
+    }
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/filters/{reportId}/sources")
-    fun getFilterSources(@PathVariable reportId: Long): ResponseEntity<List<GlobalFilterConfigResponse>> =
-        ResponseEntity.ok(controlService.getFilterSources(reportId))
+    fun getFilterSources(@PathVariable reportId: Long, auth: Authentication): ResponseEntity<List<GlobalFilterConfigResponse>> {
+        reportAccess.requireOpen(reportId, auth)
+        return ResponseEntity.ok(controlService.getFilterSources(reportId))
+    }
 
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
     @PostMapping("/filters")
@@ -61,9 +70,12 @@ class ControlController(
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/parameters/{reportId}")
     fun getParameterControls(
-        @PathVariable reportId: Long
-    ): ResponseEntity<List<ParameterControlResponse>> =
-        ResponseEntity.ok(controlService.getParameterControls(reportId))
+        @PathVariable reportId: Long,
+        auth: Authentication
+    ): ResponseEntity<List<ParameterControlResponse>> {
+        reportAccess.requireOpen(reportId, auth)
+        return ResponseEntity.ok(controlService.getParameterControls(reportId))
+    }
 
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
     @PostMapping("/parameters")
@@ -87,19 +99,22 @@ class ControlController(
     fun loadOptions(
         @PathVariable reportId: Long,
         @PathVariable parameterName: String,
-        @RequestParam allParams: Map<String, String>
-    ): ResponseEntity<ParameterOptionsResponse> =
-        ResponseEntity.ok(
-            controlService.loadParameterOptions(reportId, parameterName, allParams)
-        )
+        @RequestParam allParams: Map<String, String>,
+        auth: Authentication
+    ): ResponseEntity<ParameterOptionsResponse> {
+        reportAccess.requireOpen(reportId, auth)
+        return ResponseEntity.ok(controlService.loadParameterOptions(reportId, parameterName, allParams))
+    }
 
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     @GetMapping("/parameters/{reportId}/{parameterName}/search")
     fun searchOptions(
         @PathVariable reportId: Long,
         @PathVariable parameterName: String,
-        @RequestParam allParams: Map<String, String>
+        @RequestParam allParams: Map<String, String>,
+        auth: Authentication
     ): ResponseEntity<ParameterOptionsResponse> {
+        reportAccess.requireOpen(reportId, auth)
         val q = allParams["q"] ?: ""
         val column = allParams["column"] ?: ""
         val limit = allParams["limit"]?.toIntOrNull() ?: 50

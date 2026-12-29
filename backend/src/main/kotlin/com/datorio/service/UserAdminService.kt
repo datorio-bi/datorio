@@ -4,6 +4,7 @@ import com.datorio.model.User
 import com.datorio.model.dto.*
 import com.datorio.repository.RoleRepository
 import com.datorio.repository.UserRepository
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
@@ -17,7 +18,8 @@ class UserAdminService(
     private val userRepository: UserRepository,
     private val roleRepository: RoleRepository,
     private val passwordEncoder: PasswordEncoder,
-    private val auditService: AuditService
+    private val auditService: AuditService,
+    @Value("\${datorio.admin.username:admin}") private val systemAdmin: String
 ) {
 
     fun listUsers(page: Int, size: Int, search: String?): Page<AdminUserListItem> {
@@ -38,6 +40,8 @@ class UserAdminService(
 
     @Transactional
     fun createUser(request: AdminUserCreateRequest, adminUsername: String): AdminUserListItem {
+        require(request.username.isNotBlank()) { "Username is required" }
+        requirePassword(request.password)
         // A name that differs only in case would make the login by that name ambiguous
         require(!userRepository.existsByUsernameIgnoreCase(request.username)) {
             "Username '${request.username}' already exists"
@@ -87,6 +91,7 @@ class UserAdminService(
             changes["displayName"] = it
         }
         request.isActive?.let {
+            if (!it) requireMayBlock(user, adminUsername)
             user.isActive = it
             changes["isActive"] = it
         }
@@ -100,7 +105,8 @@ class UserAdminService(
         }
 
         user.updatedAt = OffsetDateTime.now()
-        val saved = userRepository.save(user)
+        val saved = userRepository.saveAndFlush(user)
+        requireAdminLeft()
 
         auditService.log(adminUsername, "USER_UPDATE", "USER", id, changes)
 
@@ -109,6 +115,7 @@ class UserAdminService(
 
     @Transactional
     fun resetPassword(id: Long, request: AdminResetPasswordRequest, adminUsername: String) {
+        requirePassword(request.newPassword)
         val user = getEntity(id)
         user.passwordHash = passwordEncoder.encode(request.newPassword)!!
         user.updatedAt = OffsetDateTime.now()
@@ -121,21 +128,41 @@ class UserAdminService(
     @Transactional
     fun deleteUser(id: Long, adminUsername: String) {
         val user = getEntity(id)
-        require(user.username != "admin") { "Cannot delete the system admin account" }
+        require(user.username != systemAdmin) { "Cannot delete the system admin account" }
+        require(user.username != adminUsername) { "You cannot delete your own account" }
 
         auditService.log(adminUsername, "USER_DELETE", "USER", id,
             mapOf("username" to user.username))
 
         userRepository.delete(user)
+        userRepository.flush()
+        requireAdminLeft()
     }
+
+    private fun requirePassword(password: String) =
+        require(password.length >= ProfileService.MIN_PASSWORD_LENGTH) {
+            "Password must be at least ${ProfileService.MIN_PASSWORD_LENGTH} characters"
+        }
+
+    private fun requireMayBlock(user: User, adminUsername: String) {
+        require(user.username != systemAdmin) { "Cannot deactivate the system admin account" }
+        require(user.username != adminUsername) { "You cannot deactivate your own account" }
+    }
+
+    /** Called after the change is written: a refusal rolls it back. */
+    private fun requireAdminLeft() =
+        require(userRepository.countActiveWithPermission("USER_MANAGE") > 0) {
+            "At least one active user must be able to manage users"
+        }
 
     @Transactional
     fun toggleActive(id: Long, adminUsername: String): AdminUserListItem {
         val user = getEntity(id)
-        require(user.username != "admin") { "Cannot deactivate the system admin account" }
+        if (user.isActive) requireMayBlock(user, adminUsername)
         user.isActive = !user.isActive
         user.updatedAt = OffsetDateTime.now()
-        val saved = userRepository.save(user)
+        val saved = userRepository.saveAndFlush(user)
+        requireAdminLeft()
 
         auditService.log(adminUsername, if (saved.isActive) "USER_ACTIVATE" else "USER_DEACTIVATE",
             "USER", id, mapOf("username" to user.username))

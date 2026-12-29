@@ -1,207 +1,192 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { Bell, BellOff, History, Mail, Pencil, Play, Plus, Search, Trash2, Webhook } from 'lucide-react'
+import clsx from 'clsx'
+import toast from 'react-hot-toast'
 import { alertApi } from '@/api/advanced'
-import type { DataAlert, AlertCheckResult } from '@/types'
+import type { AlertCheckResult, DataAlert } from '@/types'
+import { usePermissions } from '@/components/auth/usePermissions'
 import LoadingSpinner from '@/components/common/LoadingSpinner'
 import EmptyState from '@/components/common/EmptyState'
-import { Bell, Plus, Play, Trash2, CheckCircle, AlertTriangle, X } from 'lucide-react'
-import toast from 'react-hot-toast'
-import { formatLocale } from '@/utils/formatLocale'
+import ErrorState from '@/components/common/ErrorState'
+import PageHeader from '@/components/common/PageHeader'
+import Switch from '@/components/common/Switch'
+import { apiErrorMessage, toastApiError } from '@/components/common/apiError'
+import { confirmDialog } from '@/components/common/confirmStore'
+import { formatDateTime, formatNumber, formatRelative } from '@/components/common/dates'
+import AlertDialog from './AlertDialog'
+import AlertHistoryDialog from './AlertHistoryDialog'
+import { conditionText, intervalText } from './conditions'
 
-const OPERATORS = ['GT', 'GTE', 'LT', 'LTE', 'EQ', 'NEQ', 'BETWEEN']
-const OP_LABELS: Record<string, string> = {
-  GT: '>', GTE: '≥', LT: '<', LTE: '≤', EQ: '=', NEQ: '≠', BETWEEN: 'between'
+type State = 'paused' | 'triggered' | 'ok' | 'new'
+
+const STATE_BADGE: Record<State, string> = {
+  paused: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300',
+  triggered: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
+  ok: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
+  new: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
 }
+
+const stateOf = (a: DataAlert): State => (!a.isActive ? 'paused' : a.consecutiveTriggers > 0 ? 'triggered' : a.lastCheckedAt ? 'ok' : 'new')
 
 export default function AlertsPage() {
   const { t } = useTranslation()
-  const [alerts, setAlerts] = useState<DataAlert[]>([])
-  const [loading, setLoading] = useState(true)
-  const [showCreate, setShowCreate] = useState(false)
-  const [checkResults, setCheckResults] = useState<Record<number, AlertCheckResult>>({})
+  const canEdit = usePermissions()('REPORT_EDIT')
+  // ?report=5 opens the form of a new alert for the report
+  const [params, setParams] = useSearchParams()
+  const forReport = Number(params.get('report')) || undefined
+  const [alerts, setAlerts] = useState<DataAlert[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [dialog, setDialog] = useState<{ alert?: DataAlert } | null>(canEdit && forReport ? {} : null)
+  const [history, setHistory] = useState<DataAlert | null>(null)
+  const [checking, setChecking] = useState<number | null>(null)
+  const [results, setResults] = useState<Record<number, AlertCheckResult>>({})
 
-  // Create form
-  const [form, setForm] = useState({
-    name: '', reportId: '', widgetId: '', fieldName: '',
-    operator: 'GT', thresholdValue: '', checkIntervalMin: '60'
-  })
-
-  const load = () => {
-    setLoading(true)
-    alertApi.listActive()
-      .then(setAlerts)
-      .catch(() => toast.error(t('common.failed_to_load')))
-      .finally(() => setLoading(false))
-  }
-
-  useEffect(load, [])
-
-  const handleCreate = async () => {
-    if (!form.name || !form.reportId || !form.fieldName) {
-      toast.error(t('alerts.required_fields'))
-      return
+  const load = useCallback(async () => {
+    setError(null)
+    try {
+      setAlerts(await alertApi.listAll())
+    } catch (e) {
+      setError(apiErrorMessage(e, t('common.failed_to_load')))
     }
-    try {
-      await alertApi.create({
-        name: form.name,
-        reportId: Number(form.reportId),
-        widgetId: form.widgetId ? Number(form.widgetId) : undefined,
-        fieldName: form.fieldName,
-        operator: form.operator as DataAlert['operator'],
-        thresholdValue: Number(form.thresholdValue),
-        checkIntervalMin: Number(form.checkIntervalMin),
-      })
-      toast.success(t('alerts.created'))
-      setShowCreate(false)
-      setForm({ name: '', reportId: '', widgetId: '', fieldName: '', operator: 'GT', thresholdValue: '', checkIntervalMin: '60' })
-      load()
-    } catch { toast.error(t('alerts.create_failed')) }
+  }, [t])
+  useEffect(() => { void load() }, [load])
+
+  const closeDialog = () => {
+    setDialog(null)
+    if (forReport) setParams({}, { replace: true })
   }
 
-  const handleCheck = async (id: number) => {
+  const replace = (alert: DataAlert) => setAlerts(prev => (prev ?? []).map(a => (a.id === alert.id ? alert : a)))
+
+  const check = async (alert: DataAlert) => {
+    setChecking(alert.id)
     try {
-      const result = await alertApi.check(id)
-      setCheckResults(prev => ({ ...prev, [id]: result }))
-      toast.success(result.triggered ? `⚠ ${t('alerts.triggered')}!` : `✓ ${t('alerts.ok')}`)
-    } catch { toast.error(t('common.operation_failed')) }
+      const result = await alertApi.check(alert.id)
+      setResults(prev => ({ ...prev, [alert.id]: result }))
+      replace(await alertApi.getById(alert.id))
+    } catch (e) {
+      toastApiError(e, t('common.operation_failed'))
+    } finally {
+      setChecking(null)
+    }
   }
 
-  const handleDelete = async (id: number) => {
-    if (!confirm(t('alerts.delete_confirm'))) return
+  const toggle = async (alert: DataAlert) => {
     try {
-      await alertApi.delete(id)
+      replace(await alertApi.update(alert.id, { isActive: !alert.isActive }))
+    } catch (e) {
+      toastApiError(e, t('common.operation_failed'))
+    }
+  }
+
+  const remove = async (alert: DataAlert) => {
+    if (!await confirmDialog({
+      title: t('alerts.delete_title', { name: alert.name }), message: t('alerts.delete_message'), confirmText: t('common.delete'), danger: true,
+    })) return
+    try {
+      await alertApi.delete(alert.id)
+      setAlerts(prev => (prev ?? []).filter(a => a.id !== alert.id))
       toast.success(t('common.deleted'))
-      load()
-    } catch { toast.error(t('common.failed_to_delete')) }
+    } catch (e) {
+      toastApiError(e, t('common.failed_to_delete'))
+    }
   }
+
+  const checkText = (r: AlertCheckResult): { text: string; tone: string } => {
+    const value = r.currentValue === null ? '' : ` (${t('alerts.value', { value: formatNumber(r.currentValue, 6) })})`
+    if (r.message.startsWith('Error: ')) return { text: t('alerts.result.error', { error: r.message.slice(7) }), tone: 'text-amber-600 dark:text-amber-400' }
+    if (r.triggered) return { text: t('alerts.result.triggered') + value, tone: 'text-red-600 dark:text-red-400' }
+    if (r.message === 'OK') return { text: t('alerts.result.ok') + value, tone: 'text-emerald-600 dark:text-emerald-400' }
+    return { text: t('alerts.result.no_value') + value, tone: 'text-slate-500 dark:text-slate-400' }
+  }
+
+  const needle = search.trim().toLowerCase()
+  const shown = (alerts ?? []).filter(a => `${a.name} ${a.reportName ?? ''} ${a.widgetTitle ?? ''}`.toLowerCase().includes(needle))
+  const newButton = canEdit && (
+    <button type="button" onClick={() => setDialog({})} className="btn-primary"><Plus className="w-4 h-4" /> {t('alerts.new_alert')}</button>
+  )
 
   return (
-    <div className="max-w-[1000px] mx-auto">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-slate-800 dark:text-white">{t('alerts.title')}</h1>
-        <button onClick={() => setShowCreate(true)} className="btn-primary">
-          <Plus className="w-4 h-4" /> {t('alerts.new_alert')}
-        </button>
-      </div>
+    <div className="max-w-[1100px] mx-auto">
+      <PageHeader title={t('alerts.title')} description={t('alerts.page_desc')} actions={newButton} />
 
-      {loading ? <LoadingSpinner /> : alerts.length === 0 ? (
-        <EmptyState
-          icon={<Bell className="w-12 h-12" />}
-          title={t('alerts.no_alerts')}
-          description={t('alerts.description')}
-          action={<button onClick={() => setShowCreate(true)} className="btn-primary"><Plus className="w-4 h-4" /> {t('alerts.create_alert')}</button>}
-        />
+      {error ? <ErrorState message={error} onRetry={load} /> : !alerts ? <LoadingSpinner /> : alerts.length === 0 ? (
+        <EmptyState icon={<Bell className="w-12 h-12" />} title={t('alerts.no_alerts')} description={canEdit ? t('alerts.description') : undefined} action={newButton} />
       ) : (
-        <div className="space-y-3">
-          {alerts.map(alert => {
-            const result = checkResults[alert.id]
-            return (
-              <div key={alert.id} className="card p-4">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <Bell className={`w-4 h-4 ${alert.consecutiveTriggers > 0 ? 'text-red-500' : 'text-slate-400'}`} />
-                      <h3 className="font-semibold text-slate-800 dark:text-white">{alert.name}</h3>
-                      {alert.consecutiveTriggers > 0 && (
-                        <span className="text-xs bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 px-2 py-0.5 rounded-full">
-                          {t('alerts.triggered')} ×{alert.consecutiveTriggers}
-                        </span>
-                      )}
+        <>
+          {alerts.length > 5 && (
+            <div className="relative max-w-sm mb-4">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('common.search')} aria-label={t('common.search')} className="input pl-9" />
+            </div>
+          )}
+          {shown.length === 0 && <EmptyState title={t('common.no_results')} />}
+          <div className="space-y-3">
+            {shown.map(alert => {
+              const state = stateOf(alert)
+              const result = results[alert.id]
+              const Notification = alert.notificationType === 'EMAIL' ? Mail : alert.notificationType === 'WEBHOOK' ? Webhook : null
+              return (
+                <div key={alert.id} className={clsx('card p-4 flex flex-wrap items-start gap-x-4 gap-y-3', state === 'triggered' && 'border-red-300! dark:border-red-800!')}>
+                  <div className="flex-1 min-w-64">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-slate-800 dark:text-white break-words">{alert.name}</span>
+                      <span className={clsx('text-xs px-2 py-0.5 rounded-full font-medium', STATE_BADGE[state])}>{t(`alerts.state.${state}`)}</span>
                     </div>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">
-                      Report #{alert.reportId} · <span className="font-mono">{alert.fieldName}</span> {OP_LABELS[alert.operator] || alert.operator} {alert.thresholdValue}
+                    {alert.description && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{alert.description}</p>}
+                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{conditionText(alert, t)}</p>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      <Link to={`/reports/${alert.reportId}`} className="text-brand-600 dark:text-brand-400 hover:underline">{alert.reportName ?? `#${alert.reportId}`}</Link>
+                      {alert.widgetTitle && `, ${alert.widgetTitle}`}
                     </p>
-                    <div className="flex items-center gap-3 mt-1 text-xs text-slate-400">
-                      <span>{t('alerts.every_minutes', { interval: alert.checkIntervalMin })}</span>
-                      {alert.lastCheckedAt && <span>{t('alerts.last_check')} {new Date(alert.lastCheckedAt).toLocaleString(formatLocale)}</span>}
-                      {alert.lastValue != null && <span>{t('alerts.last_value')} {alert.lastValue}</span>}
-                    </div>
+                    {result && <p className={clsx('mt-2 text-sm break-words', checkText(result).tone)}>{checkText(result).text}</p>}
+                  </div>
 
-                    {result && (
-                      <div className={`mt-2 text-sm flex items-center gap-1 ${result.triggered ? 'text-red-500' : 'text-emerald-500'}`}>
-                        {result.triggered ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle className="w-4 h-4" />}
-                        {result.message}
-                      </div>
+                  <dl className="w-56 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    <dt>{t('alerts.last_check')}</dt>
+                    <dd title={formatDateTime(alert.lastCheckedAt)} className="text-slate-700 dark:text-slate-200">{alert.lastCheckedAt ? formatRelative(alert.lastCheckedAt) : t('alerts.never')}</dd>
+                    {alert.lastValue !== null && <><dt>{t('alerts.last_value')}</dt><dd className="text-slate-700 dark:text-slate-200">{formatNumber(alert.lastValue, 6)}</dd></>}
+                    {alert.lastTriggeredAt && (
+                      <><dt>{t('alerts.last_triggered')}</dt><dd title={formatDateTime(alert.lastTriggeredAt)} className="text-slate-700 dark:text-slate-200">{formatRelative(alert.lastTriggeredAt)}</dd></>
+                    )}
+                    <dt>{t('alerts.interval')}</dt>
+                    <dd className="text-slate-700 dark:text-slate-200">{intervalText(alert.checkIntervalMin, t)}</dd>
+                    <dt>{t('alerts.notify')}</dt>
+                    <dd className="flex items-center gap-1 min-w-0 text-slate-700 dark:text-slate-200" title={(alert.notificationType === 'EMAIL' ? alert.recipients : alert.notificationType === 'WEBHOOK' ? alert.webhookUrl : null) ?? undefined}>
+                      {Notification && <Notification className="w-3.5 h-3.5 shrink-0" />} <span className="truncate">{t(`alerts.notification.${alert.notificationType}`)}</span>
+                    </dd>
+                  </dl>
+
+                  <div className="flex items-center gap-0.5 ms-auto">
+                    {canEdit && (
+                      <Switch checked={alert.isActive} onChange={() => toggle(alert)} title={t(alert.isActive ? 'alerts.pause' : 'alerts.resume')} />
+                    )}
+                    {!canEdit && !alert.isActive && <BellOff className="w-4 h-4 text-slate-400" />}
+                    {canEdit && (
+                      <button type="button" onClick={() => check(alert)} disabled={checking !== null} className="btn-ghost p-2 ml-1" title={t('alerts.check_now')} aria-label={t('alerts.check_now')}>
+                        <Play className={clsx('w-4 h-4', checking === alert.id && 'animate-pulse')} />
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setHistory(alert)} className="btn-ghost p-2" title={t('alerts.history')} aria-label={t('alerts.history')}><History className="w-4 h-4" /></button>
+                    {canEdit && (
+                      <>
+                        <button type="button" onClick={() => setDialog({ alert })} className="btn-ghost p-2" title={t('common.edit')} aria-label={t('common.edit')}><Pencil className="w-4 h-4" /></button>
+                        <button type="button" onClick={() => remove(alert)} className="btn-ghost p-2 text-red-500! dark:text-red-400!" title={t('common.delete')} aria-label={t('common.delete')}><Trash2 className="w-4 h-4" /></button>
+                      </>
                     )}
                   </div>
-
-                  <div className="flex items-center gap-1">
-                    <button onClick={() => handleCheck(alert.id)} className="btn-ghost p-2" title={t('alerts.check_now')}>
-                      <Play className="w-4 h-4" />
-                    </button>
-                    <button onClick={() => handleDelete(alert.id)} className="btn-ghost p-2 text-red-500" title={t('common.delete')}>
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
                 </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      {/* Create modal */}
-      {showCreate && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50" onClick={() => setShowCreate(false)}>
-          <div className="bg-white dark:bg-dark-surface-50 rounded-xl shadow-2xl w-full max-w-lg p-6" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-slate-800 dark:text-white">{t('alerts.new_alert')}</h3>
-              <button onClick={() => setShowCreate(false)} className="btn-ghost p-1"><X className="w-4 h-4" /></button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-500 mb-1">{t('alerts.alert_name')}</label>
-                <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}
-                  className="input text-sm" placeholder="e.g. Revenue drop alert" />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 mb-1">{t('alerts.report_id')}</label>
-                  <input type="number" value={form.reportId} onChange={e => setForm({ ...form, reportId: e.target.value })}
-                    className="input text-sm" placeholder="1" />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 mb-1">{t('alerts.widget_id')}</label>
-                  <input type="number" value={form.widgetId} onChange={e => setForm({ ...form, widgetId: e.target.value })}
-                    className="input text-sm" placeholder="(any)" />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-500 mb-1">{t('alerts.field_name')}</label>
-                <input value={form.fieldName} onChange={e => setForm({ ...form, fieldName: e.target.value })}
-                  className="input text-sm" placeholder="e.g. revenue, row_count" />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 mb-1">{t('alerts.operator')}</label>
-                  <select value={form.operator} onChange={e => setForm({ ...form, operator: e.target.value })}
-                    className="input text-sm">
-                    {OPERATORS.map(op => <option key={op} value={op}>{OP_LABELS[op]} ({op})</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 mb-1">{t('alerts.threshold')}</label>
-                  <input type="number" value={form.thresholdValue} onChange={e => setForm({ ...form, thresholdValue: e.target.value })}
-                    className="input text-sm" placeholder="100" />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-500 mb-1">{t('alerts.check_interval')}</label>
-                <input type="number" value={form.checkIntervalMin} onChange={e => setForm({ ...form, checkIntervalMin: e.target.value })}
-                  className="input text-sm" />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 mt-5">
-              <button onClick={() => setShowCreate(false)} className="btn-secondary text-sm">{t('common.cancel')}</button>
-              <button onClick={handleCreate} className="btn-primary text-sm">
-                <Bell className="w-4 h-4" /> {t('alerts.create_alert')}
-              </button>
-            </div>
+              )
+            })}
           </div>
-        </div>
+        </>
       )}
+
+      {dialog && <AlertDialog alert={dialog.alert} reportId={forReport} onClose={closeDialog} onSaved={load} />}
+      {history && <AlertHistoryDialog alert={history} onClose={() => setHistory(null)} />}
     </div>
   )
 }

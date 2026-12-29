@@ -1,7 +1,7 @@
 package com.datorio.controller
 
-import com.datorio.repository.UserRepository
 import com.datorio.service.LiveDataService
+import com.datorio.service.ReportAccess
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.Authentication
@@ -22,12 +22,8 @@ import org.springframework.security.access.prepost.PreAuthorize
 @RequestMapping("/live")
 class LiveDataController(
     private val liveDataService: LiveDataService,
-    private val userRepository: UserRepository
+    private val reportAccess: ReportAccess
 ) {
-
-    private fun getUserId(auth: Authentication): Long =
-        userRepository.findByUsername(auth.name)
-            .orElseThrow { NoSuchElementException("User not found") }.id
 
     /**
      * Subscribe to live updates for a report.
@@ -45,8 +41,8 @@ class LiveDataController(
         @RequestParam reportId: Long,
         auth: Authentication
     ): SseEmitter {
-        val userId = getUserId(auth)
-        return liveDataService.subscribe(reportId, userId)
+        reportAccess.requireOpen(reportId, auth)
+        return liveDataService.subscribe(reportId, reportAccess.userId(auth))
     }
 
     /**

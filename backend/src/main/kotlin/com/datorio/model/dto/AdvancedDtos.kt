@@ -62,6 +62,9 @@ data class AlertCreateRequest(
 )
 
 data class AlertUpdateRequest(
+    // The target moves only with a report id: then widgetId is taken as sent, null = the first widget with data
+    val reportId: Long? = null,
+    val widgetId: Long? = null,
     val name: String? = null,
     val description: String? = null,
     val conditionType: ConditionType? = null,
@@ -97,7 +100,9 @@ data class AlertResponse(
     val consecutiveTriggers: Int,
     val checkIntervalMin: Int,
     val createdAt: Instant,
-    val updatedAt: Instant
+    val updatedAt: Instant,
+    val reportName: String? = null,
+    val widgetTitle: String? = null
 )
 
 data class AlertEventResponse(

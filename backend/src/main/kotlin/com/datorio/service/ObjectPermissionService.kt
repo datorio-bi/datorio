@@ -121,6 +121,11 @@ class ObjectPermissionService(
     //  Query shares
     // ═══════════════════════════════════════════
 
+    fun getShareCandidates(): ShareCandidates = ShareCandidates(
+        users = userRepository.findByIsActiveTrueOrderByUsername().map { ShareCandidate(it.id, it.username, it.displayName) },
+        roles = roleRepository.findAll().sortedBy { it.name }.map { ShareCandidate(it.id, it.name) }
+    )
+
     /** List all shares for an object (for the share dialog) */
     fun getObjectShares(objectType: String, objectId: Long): List<ShareEntry> {
         return permRepo.findByObjectTypeAndObjectId(objectType, objectId)

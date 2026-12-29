@@ -141,7 +141,9 @@ data class WidgetResponse(
 data class RenderReportRequest(
     val parameters: Map<String, Any?> = emptyMap(),
     // Only these widgets when set: the report page requests each widget separately
-    val widgetIds: List<Long>? = null
+    val widgetIds: List<Long>? = null,
+    // The refresh button: run the queries even when their results are in the query cache
+    val refresh: Boolean = false
 )
 
 data class RenderReportResponse(
@@ -165,7 +167,9 @@ data class RenderedWidget(
     val position: String,
     val style: String,
     val data: WidgetData?,
-    val error: String? = null
+    val error: String? = null,
+    // Data of the chart series that have their own query, by layer id
+    val layerData: Map<Long, WidgetData>? = null
 )
 
 data class WidgetData(
@@ -244,8 +248,12 @@ data class ScheduleResponse(
     val lastError: String?,
     val createdBy: Long?,
     val createdAt: Instant,
-    val updatedAt: Instant
+    val updatedAt: Instant,
+    val nextRunAt: Instant? = null,
+    val timeZone: String = "UTC"
 )
+
+data class SchedulePreview(val timeZone: String, val nextRuns: List<Instant>)
 
 // ═══════════════════════════════════════════════
 //  Snapshot DTOs

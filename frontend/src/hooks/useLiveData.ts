@@ -1,188 +1,156 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import api from '@/api/client'
 
 export type LiveStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 
-interface LiveEvent {
-  type: string
-  data: Record<string, unknown>
-}
-
 interface UseLiveDataOptions {
-  /** Whether live mode is enabled */
   enabled: boolean
-  /** Report ID to subscribe to */
   reportId: number | null
-  /** Callback when report data is updated */
-  onReportUpdate?: (data: Record<string, unknown>) => void
-  /** Callback when a specific widget is updated */
-  onWidgetUpdate?: (data: { widgetId: number; data: unknown }) => void
-  /** Callback for any event */
-  onEvent?: (event: LiveEvent) => void
-  /** Reconnect delay in ms (default 3000) */
-  reconnectDelay?: number
+  /** The data of the report changed: report-update, widget-update or manual-refresh */
+  onUpdate: (type: string) => void
 }
 
-/**
- * Hook for subscribing to live SSE updates for a report.
- *
- * Uses fetch() + ReadableStream to consume SSE with Authorization header
- * (native EventSource doesn't support custom headers).
- *
- * Usage:
- *   const { status, lastUpdate, disconnect } = useLiveData({
- *     enabled: true,
- *     reportId: 5,
- *     onReportUpdate: (data) => { refetch() },
- *   })
- */
-export function useLiveData(options: UseLiveDataOptions) {
-  const { enabled, reportId, onReportUpdate, onWidgetUpdate, onEvent, reconnectDelay = 3000 } = options
+const UPDATES = new Set(['report-update', 'widget-update', 'manual-refresh'])
+const RETRY_MS = 3000
+const MAX_RETRY_MS = 30_000
+// After this many failures in a row the person reconnects by hand
+const MAX_FAILURES = 10
+// The server sends a heartbeat every 25 s: a longer silence is a dead connection
+const SILENCE_MS = 70_000
+// A stream that ends sooner than this did not work
+const SHORT_LIFE_MS = 5000
+// A background tab keeps the connection for this long
+const HIDDEN_MS = 60_000
+
+class LiveError extends Error {
+  constructor(readonly status: number) { super(`Live updates: ${status}`) }
+}
+
+const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
+  const timer = setTimeout(resolve, ms)
+  signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+})
+
+function open(reportId: number, signal: AbortSignal): Promise<Response> {
+  // fetch instead of EventSource, which cannot send the Authorization header
+  return fetch(`${import.meta.env.VITE_API_BASE_URL || '/api'}/live/subscribe?reportId=${reportId}`, {
+    // Without this type the browser holds the first event back until the next one
+    headers: { Accept: 'text/event-stream', Authorization: `Bearer ${localStorage.getItem('accessToken')}` },
+    signal,
+  })
+}
+
+/** Reads one stream until it ends; an event is complete at its empty line, wherever the network cut it */
+async function listen(reportId: number, outer: AbortSignal, onOpen: () => void, onEvent: (type: string) => void) {
+  const silent = new AbortController()
+  const signal = AbortSignal.any([outer, silent.signal])
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const alive = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => silent.abort(new LiveError(0)), SILENCE_MS)
+  }
+  try {
+    alive()
+    let response = await open(reportId, signal)
+    if (response.status === 401) {
+      // Any request of the API client renews an expired access token
+      await api.get('/auth/me')
+      response = await open(reportId, signal)
+    }
+    if (!response.ok || !response.body) throw new LiveError(response.status)
+    onOpen()
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let type = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return
+      alive()
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split(/\r\n|\n|\r(?!$)/)
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        if (line.startsWith('event:')) type = line.slice(6).trim()
+        else if (line === '' && type) { onEvent(type); type = '' }
+      }
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Live updates of a report over SSE; the connection is restored after a failure and rests in a background tab */
+export function useLiveData({ enabled, reportId, onUpdate }: UseLiveDataOptions) {
   const [status, setStatus] = useState<LiveStatus>('disconnected')
   const [lastUpdate, setLastUpdate] = useState<number | null>(null)
-  const abortRef = useRef<AbortController | null>(null)
-  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const retriesRef = useRef(0)
-  const callbacksRef = useRef({ onReportUpdate, onWidgetUpdate, onEvent })
+  const [attempt, setAttempt] = useState(0)
+  const [resting, setResting] = useState(false)
+  const missed = useRef(false)
+  const onUpdateRef = useRef(onUpdate)
+  useEffect(() => { onUpdateRef.current = onUpdate })
 
-  // Keep callbacks fresh
-  callbacksRef.current = { onReportUpdate, onWidgetUpdate, onEvent }
+  const active = enabled && !!reportId
 
-  const getToken = useCallback(() => {
-    return localStorage.getItem('accessToken')
-  }, [])
-
-  const connect = useCallback(async () => {
-    if (!reportId || !enabled) return
-
-    // Cleanup previous connection
-    abortRef.current?.abort()
-    if (reconnectTimerRef.current) {
-      clearTimeout(reconnectTimerRef.current)
-      reconnectTimerRef.current = null
-    }
-
-    const token = getToken()
-    if (!token) { setStatus('error'); return }
-
-    const controller = new AbortController()
-    abortRef.current = controller
-
-    setStatus('connecting')
-
-    try {
-      const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api'
-      const url = `${baseUrl}/live/subscribe?reportId=${reportId}`
-
-      const response = await fetch(url, {
-        headers: { 'Authorization': `Bearer ${token}` },
-        signal: controller.signal,
-      })
-
-      if (!response.ok) {
-        throw new Error(`SSE connection failed: ${response.status}`)
-      }
-
-      if (!response.body) {
-        throw new Error('ReadableStream not supported')
-      }
-
-      setStatus('connected')
-      retriesRef.current = 0
-
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-
-        // Parse SSE lines
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || '' // keep incomplete line
-
-        let currentEventType = 'message'
-        for (const line of lines) {
-          if (line.startsWith('event:')) {
-            currentEventType = line.slice(6).trim()
-          } else if (line.startsWith('data:')) {
-            const raw = line.slice(5).trim()
-            if (!raw) continue
-
-            try {
-              const data = JSON.parse(raw)
-              handleEvent(currentEventType, data)
-            } catch {
-              // Non-JSON data, ignore
-            }
-            currentEventType = 'message'
-          }
-          // Skip comments and empty lines
-        }
-      }
-
-      // Stream ended normally
-      setStatus('disconnected')
-      scheduleReconnect()
-
-    } catch (err: unknown) {
-      if ((err as Error).name === 'AbortError') {
-        setStatus('disconnected')
+  useEffect(() => {
+    if (!active) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onVisibility = () => {
+      clearTimeout(timer)
+      if (document.hidden) {
+        timer = setTimeout(() => { missed.current = true; setResting(true) }, HIDDEN_MS)
         return
       }
-      console.warn('SSE error:', err)
-      setStatus('error')
-      scheduleReconnect()
+      setResting(false)
+      if (missed.current) {
+        missed.current = false
+        onUpdateRef.current('report-update')
+      }
     }
-  }, [reportId, enabled, getToken])
-
-  const handleEvent = useCallback((type: string, data: Record<string, unknown>) => {
-    if (type === 'heartbeat') return // ignore heartbeats
-
-    setLastUpdate(Date.now())
-
-    if (type === 'connected') return // initial connection event
-
-    if (type === 'report-update' || type === 'manual-refresh') {
-      callbacksRef.current.onReportUpdate?.(data)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+      missed.current = false
+      setResting(false)
     }
+  }, [active])
 
-    if (type === 'widget-update') {
-      callbacksRef.current.onWidgetUpdate?.(data as { widgetId: number; data: unknown })
-    }
-
-    callbacksRef.current.onEvent?.({ type, data })
-  }, [])
-
-  const scheduleReconnect = useCallback(() => {
-    retriesRef.current++
-    const delay = Math.min(reconnectDelay * Math.pow(1.5, retriesRef.current - 1), 30000)
-    reconnectTimerRef.current = setTimeout(() => {
-      connect()
-    }, delay)
-  }, [reconnectDelay, connect])
-
-  const disconnect = useCallback(() => {
-    abortRef.current?.abort()
-    abortRef.current = null
-    if (reconnectTimerRef.current) {
-      clearTimeout(reconnectTimerRef.current)
-      reconnectTimerRef.current = null
-    }
-    setStatus('disconnected')
-  }, [])
-
-  // Auto-connect when enabled + reportId
   useEffect(() => {
-    if (enabled && reportId) {
-      connect()
-    } else {
-      disconnect()
-    }
-    return () => disconnect()
-  }, [enabled, reportId])
+    if (!active || !reportId || resting) { setStatus('disconnected'); return }
+    const controller = new AbortController()
+    const { signal } = controller
 
-  return { status, lastUpdate, disconnect, reconnect: connect }
+    const onEvent = (type: string) => {
+      if (!UPDATES.has(type)) return
+      setLastUpdate(Date.now())
+      if (document.hidden) missed.current = true
+      else onUpdateRef.current(type)
+    }
+    const run = async () => {
+      let failures = 0
+      setStatus('connecting')
+      while (!signal.aborted) {
+        let openedAt = 0
+        try {
+          await listen(reportId, signal, () => { openedAt = Date.now(); setStatus('connected') }, onEvent)
+          // The server ends every stream after half an hour: connecting again is not a failure
+          if (Date.now() - openedAt > SHORT_LIFE_MS) { failures = 0; await wait(500, signal); continue }
+        } catch (err) {
+          if (signal.aborted) return
+          if (openedAt > 0 && Date.now() - openedAt > SHORT_LIFE_MS) failures = 0
+          if (err instanceof LiveError && (err.status === 403 || err.status === 404)) { setStatus('error'); return }
+        }
+        failures++
+        setStatus('error')
+        if (failures >= MAX_FAILURES) return
+        await wait(Math.min(RETRY_MS * 1.5 ** (failures - 1), MAX_RETRY_MS), signal)
+      }
+    }
+    void run()
+    return () => controller.abort()
+  }, [active, reportId, resting, attempt])
+
+  return { status, lastUpdate, reconnect: () => setAttempt(a => a + 1) }
 }

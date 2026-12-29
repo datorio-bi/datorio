@@ -2,15 +2,18 @@ package com.datorio.controller
 
 import com.datorio.model.dto.*
 import com.datorio.service.InteractiveDashboardService
+import com.datorio.service.ReportAccess
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.*
 
 @RestController
 @RequestMapping("/interactive")
 class InteractiveDashboardController(
-    private val service: InteractiveDashboardService
+    private val service: InteractiveDashboardService,
+    private val reportAccess: ReportAccess
 ) {
 
     // ── Chart Layers ──
@@ -27,8 +30,10 @@ class InteractiveDashboardController(
 
     @GetMapping("/layers/widget/{widgetId}")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun getLayersForWidget(@PathVariable widgetId: Long): List<ChartLayerResponse> =
-        service.getLayersForWidget(widgetId)
+    fun getLayersForWidget(@PathVariable widgetId: Long, auth: Authentication): List<ChartLayerResponse> {
+        reportAccess.requireOpenWidget(widgetId, auth)
+        return service.getLayersForWidget(widgetId)
+    }
 
     @DeleteMapping("/layers/{id}")
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
@@ -50,8 +55,10 @@ class InteractiveDashboardController(
 
     @GetMapping("/actions/report/{reportId}")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun getActionsForReport(@PathVariable reportId: Long): List<DashboardActionResponse> =
-        service.getActionsForReport(reportId)
+    fun getActionsForReport(@PathVariable reportId: Long, auth: Authentication): List<DashboardActionResponse> {
+        reportAccess.requireOpen(reportId, auth)
+        return service.getActionsForReport(reportId)
+    }
 
     @DeleteMapping("/actions/{id}")
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
@@ -73,8 +80,10 @@ class InteractiveDashboardController(
 
     @GetMapping("/visibility/widget/{widgetId}")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun getRulesForWidget(@PathVariable widgetId: Long): List<VisibilityRuleResponse> =
-        service.getRulesForWidget(widgetId)
+    fun getRulesForWidget(@PathVariable widgetId: Long, auth: Authentication): List<VisibilityRuleResponse> {
+        reportAccess.requireOpenWidget(widgetId, auth)
+        return service.getRulesForWidget(widgetId)
+    }
 
     @DeleteMapping("/visibility/{id}")
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
@@ -96,8 +105,10 @@ class InteractiveDashboardController(
 
     @GetMapping("/overlays/report/{reportId}")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun getOverlaysForReport(@PathVariable reportId: Long): List<OverlayResponse> =
-        service.getOverlaysForReport(reportId)
+    fun getOverlaysForReport(@PathVariable reportId: Long, auth: Authentication): List<OverlayResponse> {
+        reportAccess.requireOpen(reportId, auth)
+        return service.getOverlaysForReport(reportId)
+    }
 
     @DeleteMapping("/overlays/{id}")
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
@@ -111,8 +122,10 @@ class InteractiveDashboardController(
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
     fun getInteractiveMeta(
         @PathVariable reportId: Long,
-        @RequestParam(defaultValue = "") widgetIds: String
+        @RequestParam(defaultValue = "") widgetIds: String,
+        auth: Authentication
     ): InteractiveReportMeta {
+        reportAccess.requireOpen(reportId, auth)
         val ids = widgetIds.split(",").mapNotNull { it.trim().toLongOrNull() }
         return service.getInteractiveMeta(reportId, ids)
     }

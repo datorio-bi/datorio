@@ -37,23 +37,25 @@ An import source describes how a file lands in a PostgreSQL or ClickHouse table:
 
 ![Preview of the first rows of an Excel file before the import](docs/images/import-preview.png)
 
-<img src="docs/images/import-source.png" alt="Settings of an import source: target table, load mode, strict column set and column mapping with types and date formats" width="480">
+<img src="docs/images/import-source.png" alt="Settings of an import source: target table, load mode, column mapping with types and date formats, and the strict column set" width="640">
 
 ## Features
 
 **Reports and dashboards**
 - Drag-and-drop report designer on Apache ECharts: bar, line, area, pie, scatter, funnel, gauge, heatmap, radar, sankey, treemap, boxplot, candlestick, waterfall, KPI cards and tables
-- Parameter panel with required fields and collapsible groups, cross-filtering, drill-down between reports with parameter passing
-- Interactive dashboards: chart layers, dynamic zones, containers, rich tooltips, buttons that navigate, show or hide widgets, filter, export, open a URL or run a job; reports also show overlays and annotations created through the API or a report import
+- SQL editor with a table and column browser, completion, formatting, parameter values, a run of the selected text and a history of runs; the same editor opens from every widget
+- Parameter panel with required fields and collapsible groups; a filter is linked to the `:parameters` of the widgets that use it, its choices are a list or a query
+- Actions on a click, set up in the designer: filter or highlight other widgets, open another report with the clicked value, show details in place of the chart
+- Several series on one chart, each with its own query when needed, tabs and accordions, buttons that navigate, show or hide widgets, filter, export, open a URL or run a job; reports also show overlays, annotations, rich tooltips and visibility rules created through the API or a report import
 - Data modeling layer: a semantic model with automatic joins and an Explore view
-- Calculated fields, bookmarks, reports and templates exported and imported as JSON; an import can replace the content of an existing report, which keeps its link, access and schedules
+- Bookmarks, reports and templates exported and imported as JSON; an import can replace the content of an existing report, which keeps its link, access and schedules
 - Live updates over Server-Sent Events
-- Server-side JavaScript (sandboxed GraalJS) to transform chart data
+- Server-side JavaScript (sandboxed GraalJS): a transformation script changes the rows of a widget before they are shown
 
 **Sharing and operations**
-- Export to CSV, Excel and PDF, send a report by email, embed reports with tokens
+- Export to CSV, Excel and PDF, send a report by email, embed reports with tokens (tabs, filters and buttons work in the embedded page too)
 - Scheduled reports (cron) emailed to their recipients, and data alerts by email or webhook with a history of triggered and resolved events
-- Performance monitoring and a query advisor
+- Monitoring: a log of executed queries with their time, rows and errors, connections to data sources, the query cache and a query plan advisor
 - Roles (ADMIN, EDITOR, VIEWER, IMPORTER), object-level permissions and sharing, folders, favorites, tags and global search
 - Interface in 28 languages; translation fixes are welcome, see [Translations](#translations). Number and date format chosen apart from the language, the browser's by default. Light and dark themes
 - REST API with OpenAPI documentation (Swagger UI)
@@ -71,6 +73,10 @@ A click on a region bar or a category slice opens its details in place of the ch
 The report designer with the property panel of a chart:
 
 ![The report designer: components on the left, the report canvas and the properties of the selected chart on the right](docs/images/designer.png)
+
+The SQL editor of a widget with the tables of the data source, the values of the report parameters and the result:
+
+![The SQL editor: the tables and columns on the left, the query with highlighting, the parameter values and the rows of the result](docs/images/sql-editor.png)
 
 ## Quick start
 
@@ -184,7 +190,7 @@ The response reports the rows imported and failed; `GET /api/import/logs/{id}/er
 |-----------|------------|
 | Backend | Kotlin, Spring Boot 4 |
 | Frontend | React, TypeScript |
-| Charts | Apache ECharts 5 |
+| Charts | Apache ECharts 6 |
 | Scripting | GraalJS (server), sandbox (client) |
 | Auth | Spring Security, JWT, API keys |
 | Metadata | PostgreSQL |

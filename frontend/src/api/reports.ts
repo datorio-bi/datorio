@@ -1,9 +1,23 @@
 import api from './client'
-import type { Report, ReportListItem, PageResponse, RenderReportResponse, RenderedWidget, Schedule, Widget } from '@/types'
+import type { Report, ReportListItem, PageResponse, RenderReportResponse, RenderedWidget, Widget } from '@/types'
 
 // Widgets without data, as on the server: one request for all of them
 const NON_DATA_WIDGETS = new Set(['IMAGE', 'BUTTON', 'WEBPAGE', 'SPACER', 'DIVIDER'])
 const RENDER_CONCURRENCY = 4
+
+export interface RenderOptions {
+  /** Past the query cache of the server */
+  refresh?: boolean
+  signal?: AbortSignal
+}
+
+/** Widgets to render with the same parameter values */
+export interface RenderGroup {
+  parameters: Record<string, unknown>
+  widgets: Widget[]
+}
+
+export const widgetIdOf = (w: Widget) => (w.id ?? w.widgetId) as number
 
 async function settleWithLimit<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>) {
   const results: PromiseSettledResult<R>[] = new Array(items.length)
@@ -50,45 +64,37 @@ export const reportApi = {
   duplicate: (id: number, name?: string) =>
     api.post<Report>(`/reports/${id}/duplicate`, null, { params: { name } }).then(r => r.data),
 
-  render: (id: number, parameters?: Record<string, unknown>, widgetIds?: number[]) =>
-    api.post<RenderReportResponse>(`/reports/${id}/render`, { parameters, widgetIds }, { retryable: true }).then(r => r.data),
+  render: (id: number, parameters?: Record<string, unknown>, widgetIds?: number[], options: RenderOptions = {}) =>
+    api.post<RenderReportResponse>(`/reports/${id}/render`, { parameters, widgetIds, refresh: options.refresh || undefined },
+      { retryable: true, signal: options.signal }).then(r => r.data),
 
   // Each data widget is requested separately, a few at a time: a lost response or a failed request
-  // costs one widget, which then shows failedText or the server message instead of its data.
-  renderByWidget: async (id: number, parameters: Record<string, unknown>, widgets: Widget[], failedText: string): Promise<RenderReportResponse> => {
-    const startMs = Date.now()
-    const visible = widgets
-      .filter(w => w.isVisible !== false && (w.id ?? w.widgetId) !== undefined)
-      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || (a.id ?? a.widgetId ?? 0) - (b.id ?? b.widgetId ?? 0))
-    const ids = visible.map(w => (w.id ?? w.widgetId) as number)
-    const nonData = visible.filter(w => NON_DATA_WIDGETS.has(w.widgetType)).map(w => (w.id ?? w.widgetId) as number)
-    const groups = [...(nonData.length > 0 ? [nonData] : []), ...ids.filter(wid => !nonData.includes(wid)).map(wid => [wid])]
-    const results = await settleWithLimit(groups, RENDER_CONCURRENCY, group => reportApi.render(id, parameters, group))
-    const first = results.find((r): r is PromiseFulfilledResult<RenderReportResponse> => r.status === 'fulfilled')
-    if (!first && results.length > 0) throw (results[0] as PromiseRejectedResult).reason
-    const rendered = new Map<number, RenderedWidget>()
-    results.forEach((r, i) => {
-      if (r.status === 'fulfilled') {
-        r.value.widgets.forEach(w => rendered.set(w.widgetId, w))
-        return
-      }
-      const message = (r.reason as { response?: { data?: { message?: string } } })?.response?.data?.message
-      for (const wid of groups[i]) {
-        const w = visible.find(v => (v.id ?? v.widgetId) === wid)!
-        rendered.set(wid, {
-          widgetId: wid, widgetType: w.widgetType, title: w.title, body: w.body,
-          chartConfig: w.chartConfig, position: w.position, style: w.style,
-          error: message || failedText,
-        })
+  // costs one widget. onRendered gets each answer as it comes: the widgets asked for and those the
+  // server sent (it leaves out a widget hidden from this user), or the reason of the failure.
+  // Resolves to the reason of the first failure when no request succeeded.
+  renderByWidget: async (
+    id: number,
+    groups: RenderGroup[],
+    onRendered: (asked: Widget[], answer: { widgets: RenderedWidget[] } | { error: unknown }) => void,
+    options: RenderOptions = {},
+  ): Promise<{ failed: boolean; reason?: unknown }> => {
+    const requests = groups.flatMap(({ parameters, widgets }) => {
+      const nonData = widgets.filter(w => NON_DATA_WIDGETS.has(w.widgetType))
+      const data = widgets.filter(w => !NON_DATA_WIDGETS.has(w.widgetType)).map(w => [w])
+      return [...(nonData.length > 0 ? [nonData] : []), ...data].map(asked => ({ parameters, asked }))
+    })
+    const results = await settleWithLimit(requests, RENDER_CONCURRENCY, async ({ parameters, asked }) => {
+      options.signal?.throwIfAborted()
+      try {
+        const { widgets } = await reportApi.render(id, parameters, asked.map(widgetIdOf), options)
+        onRendered(asked, { widgets })
+      } catch (error) {
+        if (!options.signal?.aborted) onRendered(asked, { error })
+        throw error
       }
     })
-    return {
-      reportId: id,
-      reportName: first?.value.reportName ?? '',
-      parameters: first?.value.parameters ?? parameters,
-      widgets: ids.filter(wid => rendered.has(wid)).map(wid => rendered.get(wid)!),
-      executionMs: Date.now() - startMs,
-    }
+    const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+    return { failed: failures.length > 0 && failures.length === results.length, reason: failures[0]?.reason }
   },
 
   // Widgets
@@ -118,26 +124,7 @@ export const reportApi = {
   getSnapshots: (reportId: number) =>
     api.get(`/reports/${reportId}/snapshots`).then(r => r.data),
 
+  // The answer is a success even when the snapshot could not be made: see status and errorMessage
   createSnapshot: (reportId: number, parameters?: Record<string, unknown>) =>
-    api.post(`/reports/${reportId}/snapshot`, { parameters }).then(r => r.data),
-}
-
-export const scheduleApi = {
-  list: () =>
-    api.get<Schedule[]>('/schedules').then(r => r.data),
-
-  listForReport: (reportId: number) =>
-    api.get<Schedule[]>(`/schedules/report/${reportId}`).then(r => r.data),
-
-  create: (data: Record<string, unknown>) =>
-    api.post<Schedule>('/schedules', data).then(r => r.data),
-
-  toggle: (id: number) =>
-    api.post<Schedule>(`/schedules/${id}/toggle`).then(r => r.data),
-
-  executeNow: (id: number) =>
-    api.post(`/schedules/${id}/execute`).then(r => r.data),
-
-  delete: (id: number) =>
-    api.delete(`/schedules/${id}`),
+    api.post<{ id: number; status?: string; errorMessage?: string | null }>(`/reports/${reportId}/snapshot`, { parameters }).then(r => r.data),
 }

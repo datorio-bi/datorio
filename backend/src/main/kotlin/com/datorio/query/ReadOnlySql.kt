@@ -21,7 +21,33 @@ object ReadOnlySql {
         require(!hasSecondStatement(body, backslashEscapes = true) && !hasSecondStatement(body, backslashEscapes = false)) {
             "Only one statement is allowed in a query"
         }
+        require(!WRITE.containsMatchIn(withoutLiterals(body, true)) && !WRITE.containsMatchIn(withoutLiterals(body, false))) {
+            "The query changes data. Use the database admin tools for DDL/DML operations."
+        }
         return sql
+    }
+
+    // WITH x AS (DELETE ... RETURNING ...), WITH ... INSERT INTO, EXPLAIN ANALYZE UPDATE start with an allowed word
+    private val WRITE = Regex(
+        "\\b(INSERT\\s+INTO|DELETE\\s+FROM|MERGE\\s+INTO|UPDATE\\s+[^\\s,()]+(\\s+(AS\\s+)?\\w+)?\\s+SET)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** The SQL with string literals and quoted names replaced by "". */
+    private fun withoutLiterals(sql: String, backslashEscapes: Boolean): String {
+        val out = StringBuilder(sql.length)
+        var quote: Char? = null
+        var i = 0
+        while (i < sql.length) {
+            val c = sql[i]
+            when {
+                quote != null -> if (backslashEscapes && c == '\\') i++ else if (c == quote) quote = null
+                c == '\'' || c == '"' || c == '`' -> { quote = c; out.append("\"\"") }
+                else -> out.append(c)
+            }
+            i++
+        }
+        return out.toString()
     }
 
     /** True when text follows a ";" outside string literals and quoted names: replaceAll(x, ',', ';') is one statement. */

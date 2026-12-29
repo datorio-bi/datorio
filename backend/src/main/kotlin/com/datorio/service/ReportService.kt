@@ -182,7 +182,7 @@ class ReportService(
         request.settings?.let { report.settings = it }
         request.status?.let { report.status = it }
         request.isTemplate?.let { report.isTemplate = it }
-        request.folderId?.let { report.folderId = it }
+        request.folderId?.let { report.folderId = it.takeIf { id -> id != 0L } }
         report.updatedBy = userId
         report.updatedAt = Instant.now()
 
@@ -240,13 +240,9 @@ class ReportService(
         log.info("Duplicating report '{}' (id={}) as '{}'", source.name, id, createRequest.name)
         val created = createReport(createRequest, userId)
 
-        // Build old widget ID -> new widget ID mapping
-        val sourceWidgets = widgetRepo.findByReportIdOrderBySortOrder(id)
+        // The new widgets were created in the order of the source ones
+        val widgetIdMap = source.widgets.zip(created.widgets) { old, new -> old.id to new.id }.toMap()
         val newWidgets = widgetRepo.findByReportIdOrderBySortOrder(created.id)
-        val widgetIdMap = mutableMapOf<Long, Long>()
-        sourceWidgets.forEachIndexed { i, sw ->
-            if (i < newWidgets.size) widgetIdMap[sw.id] = newWidgets[i].id
-        }
 
         // Remap toggleWidgetIds in BUTTON widget chartConfigs
         for (nw in newWidgets) {
@@ -308,8 +304,10 @@ class ReportService(
                     targetWidgetIds = newTargetIds,
                     sourceField = a.sourceField,
                     targetField = a.targetField,
-                    targetReportId = a.targetReportId,
+                    targetReportId = if (a.targetReportId == id) created.id else a.targetReportId,
                     urlTemplate = a.urlTemplate,
+                    isActive = a.isActive,
+                    sortOrder = a.sortOrder,
                     config = a.config
                 ))
             }
@@ -330,11 +328,29 @@ class ReportService(
                     sliderMin = c.sliderMin,
                     sliderMax = c.sliderMax,
                     sliderStep = c.sliderStep,
+                    config = c.config,
                     sortOrder = c.sortOrder
                 ))
             }
         } catch (e: Exception) {
             log.warn("Failed to copy parameter controls for report {}: {}", id, e.message)
+        }
+
+        // Copy which widgets take part in the report filters
+        try {
+            for (filter in controlService.getFiltersForReport(id)) {
+                controlService.saveFilterConfig(GlobalFilterConfigRequest(
+                    reportId = created.id,
+                    widgetId = widgetIdMap[filter.widgetId] ?: continue,
+                    isFilterSource = filter.isFilterSource,
+                    filterField = filter.filterField,
+                    excludedTargets = filter.excludedTargets?.split(",")
+                        ?.mapNotNull { it.trim().toLongOrNull()?.let(widgetIdMap::get) }?.joinToString(","),
+                    isEnabled = filter.isEnabled
+                ))
+            }
+        } catch (e: Exception) {
+            log.warn("Failed to copy filters for report {}: {}", id, e.message)
         }
 
         // Copy drill-down actions
@@ -345,12 +361,15 @@ class ReportService(
                     val newSourceId = a.sourceWidgetId.let { widgetIdMap[it] } ?: continue
                     drillService.create(DrillActionCreateRequest(
                         sourceWidgetId = newSourceId,
-                        targetReportId = a.targetReportId,
+                        targetReportId = if (a.targetReportId == id) created.id else a.targetReportId,
                         actionType = a.actionType,
                         label = a.label,
+                        description = a.description,
                         paramMapping = a.paramMapping,
                         triggerType = a.triggerType,
-                        openMode = a.openMode
+                        openMode = a.openMode,
+                        sortOrder = a.sortOrder,
+                        config = a.config
                     ))
                 }
             }
@@ -371,7 +390,7 @@ class ReportService(
                     reportId = created.id, overlayType = o.overlayType,
                     content = o.content, positionX = o.positionX, positionY = o.positionY,
                     width = o.width, height = o.height, zIndex = o.zIndex,
-                    opacity = o.opacity, linkUrl = o.linkUrl, style = o.style
+                    opacity = o.opacity, linkUrl = o.linkUrl, isVisible = o.isVisible, style = o.style
                 ))
             }
         } catch (e: Exception) {
@@ -502,7 +521,7 @@ class ReportService(
                     rawSql = l.rawSql, chartType = l.chartType, axis = l.axis,
                     color = l.color, opacity = l.opacity, isVisible = l.isVisible,
                     sortOrder = l.sortOrder, seriesConfig = l.seriesConfig,
-                    categoryField = l.categoryField, valueField = l.valueField
+                    categoryField = l.categoryField, valueField = l.valueField, paramMapping = l.paramMapping
                 ))
             }
         } catch (_: Exception) {}
@@ -512,7 +531,7 @@ class ReportService(
                 interactiveService.createVisibilityRule(VisibilityRuleRequest(
                     widgetId = newId, ruleType = r.ruleType,
                     parameterName = r.parameterName, operator = r.operator,
-                    expectedValue = r.expectedValue
+                    expectedValue = r.expectedValue, isActive = r.isActive
                 ))
             }
         } catch (_: Exception) {}
@@ -575,9 +594,10 @@ class ReportService(
         request.widgetType?.let { widget.widgetType = it }
         request.title?.let { widget.title = it }
         request.body?.let { widget.body = it }
-        request.queryId?.let { widget.queryId = it }
-        request.datasourceId?.let { widget.datasourceId = it }
-        request.rawSql?.let { widget.rawSql = it }
+        // 0 and an empty text clear the field: a widget moves from a saved query to its own SQL and back
+        request.queryId?.let { widget.queryId = it.takeIf { id -> id != 0L } }
+        request.datasourceId?.let { widget.datasourceId = it.takeIf { id -> id != 0L } }
+        request.rawSql?.let { widget.rawSql = it.ifBlank { null } }
         request.chartConfig?.let { widget.chartConfig = it }
         request.position?.let { widget.position = it }
         request.style?.let { widget.style = it }

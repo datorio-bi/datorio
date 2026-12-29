@@ -12,12 +12,12 @@
 | Layer | Technology | Rationale |
 |-------|-----------|-----------|
 | Backend | Kotlin 2 + Spring Boot 4.x | JVM enterprise ecosystem, coroutines, null-safety |
-| Frontend | React 18 + TypeScript | Стандарт для интерактивных SPA |
-| Charts | Apache ECharts 5 | Drill-down, rich API, 40+ chart types |
+| Frontend | React 19 + TypeScript | Стандарт для интерактивных SPA |
+| Charts | Apache ECharts 6 | Drill-down, rich API, 40+ chart types |
 | Scripting | GraalJS (backend) + eval-free sandbox (frontend) | JS как единый язык скриптов |
 | Auth | Spring Security + JWT | Ролевая модель, stateless |
 | DB Connectors | JDBC (PostgreSQL, ClickHouse) | Универсальные коннекторы |
-| Caching | Caffeine (in-process) + Redis (optional) | Кэширование результатов запросов |
+| Caching | Caffeine (in-process) | Кэширование результатов запросов |
 | Build | Gradle (Kotlin DSL) | Современный, гибкий |
 | Containerization | Docker + Docker Compose | Single-command deployment |
 | CI/CD | GitLab CI + GitHub Actions | Dual-repo strategy |
@@ -61,7 +61,7 @@
 
 ## Phase Plan (23 phases)
 
-> Status: all 23 phases are implemented. The plan below was the original
+> Status: the phases are implemented; items without a tick are not. The plan below was the original
 > 12-phase scope; phases 13-23 were added as the platform grew. Each phase
 > has a completion commit, and most have a `PHASE*_GUIDE.md` integration guide.
 
@@ -88,13 +88,13 @@
 - [x] Role entity (ADMIN, EDITOR, VIEWER + custom roles)
 - [x] JWT authentication (access + refresh tokens)
 - [x] Login / Register / Refresh endpoints
-- [x] Permission model: datasource-level, report-level, row-level
+- [x] Permission model: role authorities plus sharing of single reports and queries
 - [x] API endpoint security with `@PreAuthorize`
 - [x] Admin panel for user/role management
 
 ### Phase 4 — Query Builder & Metadata ✅
 - [x] Schema introspection (tables, columns, types)
-- [x] Visual query builder API (select, join, filter, group, sort)
+- [x] Visual query builder API (select, join, filter, group, sort), no UI for it yet
 - [x] Query to SQL compiler (dialect-aware: PG vs CH)
 - [x] Query result pagination & streaming
 - [x] Saved queries (with versioning)
@@ -111,7 +111,7 @@
 ### Phase 6 — Frontend: Dashboard & Report Viewer ✅
 - [x] React app scaffolding (Vite + TypeScript)
 - [x] Authentication UI (login, session management)
-- [x] Dashboard grid layout (react-grid-layout)
+- [x] Dashboard grid layout (24 columns)
 - [x] ECharts integration (bar, line, pie, table, KPI cards)
 - [x] Report parameter panel (date pickers, dropdowns)
 - [x] Auto-refresh (live push delivered via Server-Sent Events in Phase 23)
@@ -119,13 +119,13 @@
 
 ### Phase 7 — JavaScript Scripting Engine ✅
 - [x] GraalJS sandbox on backend (timeout, memory limits)
-- [x] Frontend JS sandbox (Function constructor, no eval)
-- [x] Script editor with Monaco Editor (IntelliSense)
-- [x] Chart event hooks: `onClick`, `onDataLoaded`, `onRender`
-- [x] Data transformation scripts (pre/post-processing)
-- [x] Conditional formatting via scripts
+- [ ] Frontend JS sandbox
+- [x] Script editor with a run on sample data
+- [ ] Chart event hooks: `onClick`, `onDataLoaded`, `onRender`
+- [x] Data transformation scripts (applied to the rows of a widget)
+- [ ] Conditional formatting via scripts
 - [x] Script library (reusable snippets)
-- [x] Script API: `chart.setOption()`, `report.setParameter()`, `data.filter()`
+- [ ] Script API: `chart.setOption()`, `report.setParameter()`
 
 ### Phase 8 — Drill-Down Reports ✅
 - [x] Drill-down action model (click → navigate to child report)
@@ -146,7 +146,7 @@
 - [x] Undo/redo system
 
 ### Phase 10 — Export & Distribution ✅
-- [x] PDF export (server-side via Playwright or wkhtmltopdf)
+- [x] PDF export (in the browser)
 - [x] Excel export (Apache POI)
 - [x] CSV export
 - [x] Scheduled email delivery (SMTP)
@@ -154,21 +154,22 @@
 - [x] Embedding API (iframe with token auth)
 
 ### Phase 11 — Advanced Features ✅
-- [x] Calculated fields & measures (DAX-like expressions)
+- [x] Calculated fields: stored through the API, not applied to reports yet
 - [x] Data alerts (threshold → notification)
 - [x] Dashboard filters (global cross-filtering)
 - [x] Bookmarks (saved filter states)
-- [x] Row-level security (RLS)
-- [x] Multi-tenancy support
+- [ ] Row-level security (RLS)
+- [ ] Multi-tenancy support
 - [x] Localization (i18n)
 
 ### Phase 12 — Performance & Scale ✅
-- [x] Query result caching (Caffeine in-process; Redis optional)
-- [x] Materialized view management
+- [x] Query result caching (Caffeine in-process, off by default)
+- [ ] Materialized view management
 - [x] Query optimization advisor (EXPLAIN-based)
 - [x] Connection pooling tuning
-- [x] Frontend lazy loading & virtualization
-- [x] Horizontal scaling (multiple backend instances)
+- [x] Frontend lazy loading of the pages
+- [ ] Virtualization of long tables
+- [ ] Horizontal scaling (schedules, alerts and live data expect one backend instance)
 - [x] Monitoring (custom Prometheus metrics + system dashboard)
 
 ### Phase 13 — Interactive Dashboards ✅

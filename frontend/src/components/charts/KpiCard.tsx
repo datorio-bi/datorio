@@ -1,10 +1,14 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { WidgetData } from '@/types'
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react'
 import clsx from 'clsx'
 import InfoTooltip from '@/components/common/InfoTooltip'
 import { buildValueFormatter } from '@/utils/formatValue'
 import { formatLocale } from '@/utils/formatLocale'
+import { parseJson } from '@/utils/safeJson'
+import { sumNumbers, toNumber } from '@/utils/toFiniteNumber'
+import { pickThresholdColor } from './chartFeatures'
 
 interface Props { data: WidgetData; title?: string; chartConfig?: string }
 
@@ -17,8 +21,8 @@ type Aggregation = 'first' | 'last' | 'sum' | 'avg' | 'min' | 'max' | 'count'
 interface KpiConfig {
   valueColumn?: string
   deltaColumn?: string
-  // Optional column whose value (from row[0]) is rendered as a small caption
-  // below the main number (e.g. the report week or as-of date).
+  // Optional column whose value (of the same row as the number) is rendered as a small
+  // caption below the main number (e.g. the report week or as-of date).
   labelColumn?: string
   // How to compute the displayed value across rows of the SQL result.
   // 'first' (default) takes row[0]; 'last' takes the last row; 'sum'/'avg'/
@@ -57,66 +61,6 @@ interface KpiConfig {
   description?: string
 }
 
-function parseConfig(raw?: string): KpiConfig {
-  if (!raw) return {}
-  try { return JSON.parse(raw) as KpiConfig } catch { return {} }
-}
-
-function hexToRgb(hex: string): [number, number, number] | null {
-  const h = hex.replace('#', '').trim()
-  if (h.length !== 6 && h.length !== 3) return null
-  const full = h.length === 3 ? h.split('').map(c => c + c).join('') : h
-  const r = parseInt(full.slice(0, 2), 16)
-  const g = parseInt(full.slice(2, 4), 16)
-  const b = parseInt(full.slice(4, 6), 16)
-  if ([r, g, b].some(Number.isNaN)) return null
-  return [r, g, b]
-}
-
-function rgbToHex(r: number, g: number, b: number): string {
-  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)))
-  return '#' + [clamp(r), clamp(g), clamp(b)].map(v => v.toString(16).padStart(2, '0')).join('')
-}
-
-// Resolves a color for `value` using the provided color stops.
-// - step mode: returns the color of the first stop whose `at` is >= value, or the last stop's color
-//   if value exceeds the largest stop. Natural for thresholds like "red <0.4, yellow <0.7, green else".
-// - gradient mode: linearly interpolates RGB between the two stops that bracket the value.
-//   Values outside the stop range clamp to the first/last stop color.
-function pickColor(value: number, stops: ColorStop[], mode: ColorMode): string | undefined {
-  if (!stops.length || !Number.isFinite(value)) return undefined
-  const sorted = [...stops].sort((a, b) => a.at - b.at)
-
-  if (mode === 'step') {
-    for (const stop of sorted) {
-      if (value <= stop.at) return stop.color
-    }
-    return sorted[sorted.length - 1].color
-  }
-
-  // gradient
-  if (value <= sorted[0].at) return sorted[0].color
-  if (value >= sorted[sorted.length - 1].at) return sorted[sorted.length - 1].color
-
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i]
-    const b = sorted[i + 1]
-    if (value >= a.at && value <= b.at) {
-      const span = b.at - a.at || 1
-      const t = (value - a.at) / span
-      const aRgb = hexToRgb(a.color)
-      const bRgb = hexToRgb(b.color)
-      if (!aRgb || !bRgb) return a.color
-      return rgbToHex(
-        aRgb[0] + (bRgb[0] - aRgb[0]) * t,
-        aRgb[1] + (bRgb[1] - aRgb[1]) * t,
-        aRgb[2] + (bRgb[2] - aRgb[2]) * t,
-      )
-    }
-  }
-  return undefined
-}
-
 function parseSparklinePoints(
   cell: unknown,
   rows: Array<Record<string, unknown>>,
@@ -125,9 +69,11 @@ function parseSparklinePoints(
 ): SparklinePoint[] {
   // Priority 1: cell itself contains the trend (array or comma/JSON string).
   // No labels available - fall back to 1-based index.
-  const fromArr = (arr: unknown[]): SparklinePoint[] => arr
-    .map((v, i) => ({ label: String(i + 1), value: Number(v) }))
-    .filter(p => Number.isFinite(p.value))
+  const point = (label: string, raw: unknown): SparklinePoint[] => {
+    const value = toNumber(raw)
+    return value === null ? [] : [{ label, value }]
+  }
+  const fromArr = (arr: unknown[]): SparklinePoint[] => arr.flatMap((v, i) => point(String(i + 1), v))
 
   if (Array.isArray(cell)) return fromArr(cell)
   if (typeof cell === 'string' && cell.length > 0) {
@@ -145,12 +91,7 @@ function parseSparklinePoints(
   // Priority 2: trend spans across multiple data rows. Pull a paired label
   // from labelField when available (typically the X-axis column - week/date).
   if (rows.length > 1) {
-    return rows
-      .map(r => ({
-        label: labelField ? String(r[labelField] ?? '') : '',
-        value: Number(r[field]),
-      }))
-      .filter(p => Number.isFinite(p.value))
+    return rows.flatMap(r => point(labelField ? String(r[labelField] ?? '') : '', r[field]))
   }
   return []
 }
@@ -175,89 +116,84 @@ function buildSparklinePath(points: SparklinePoint[], width: number, height: num
   }).join(' ')
 }
 
+/** The number of the card and the row it comes from; no row when it sums up several of them */
+function pickValue(
+  rows: Record<string, unknown>[], valueCol: string, aggregation: Aggregation,
+): { value: unknown; row?: Record<string, unknown> } {
+  const single = rows.length === 1 ? rows[0] : undefined
+  if (aggregation === 'count') return { value: rows.length, row: single }
+  if (aggregation === 'last') return { value: rows[rows.length - 1]?.[valueCol], row: rows[rows.length - 1] }
+  const known = rows.flatMap(r => {
+    const num = toNumber(r[valueCol])
+    return num === null ? [] : [{ num, row: r }]
+  })
+  if (known.length > 0) {
+    const sum = () => sumNumbers(known.map(k => k.num))
+    const extreme = (better: (a: number, b: number) => boolean) => {
+      const best = known.reduce((a, b) => better(b.num, a.num) ? b : a)
+      return { value: best.num, row: best.row }
+    }
+    switch (aggregation) {
+      case 'sum': return { value: sum(), row: single }
+      case 'avg': return { value: sum() / known.length, row: single }
+      case 'min': return extreme((a, b) => a < b)
+      case 'max': return extreme((a, b) => a > b)
+    }
+  }
+  return { value: rows[0]?.[valueCol], row: rows[0] }
+}
+
 export default function KpiCard({ data, title, chartConfig }: Props) {
-  const config = parseConfig(chartConfig)
+  const { t } = useTranslation()
+  const config = useMemo(() => parseJson<KpiConfig>(chartConfig, {}) || {}, [chartConfig])
   const rows = data.rows || []
-  const row = rows[0] || {}
   const cols = data.columns || []
+  const firstRow = rows[0] || {}
 
   const valueCol = config.valueColumn || cols[0]
-  const deltaCol = config.deltaColumn || cols[1]
-  const value = row[valueCol]
-  // An empty or non-numeric delta (no previous period, a text column) is not shown, not as 0% or NaN%
-  const rawDelta = deltaCol ? row[deltaCol] : undefined
-  const delta = rawDelta === null || rawDelta === undefined || rawDelta === '' || !Number.isFinite(Number(rawDelta))
-    ? undefined
-    : Number(rawDelta)
-  const prefix = config.prefix || ''
-  const suffix = config.suffix || ''
-
-  const isPositive = delta !== undefined && delta > 0
-  const isNegative = delta !== undefined && delta < 0
-
   const sparklineField = config.sparklineField
+  // Without a setting the second column is the change, unless it has another role in the card
+  const deltaCol = config.deltaColumn || [cols[1]].find(c => c && c !== valueCol && c !== sparklineField && c !== config.labelColumn)
+
   // Pick a label column for sparkline points: first column that is not the
   // value/sparkline/delta column. Typical SQL shape: SELECT x_label, y_value FROM ...
   // - so the first non-value column happens to be the X axis.
   const labelField = cols.find(c => c !== valueCol && c !== sparklineField && c !== deltaCol)
   const sparklinePoints = sparklineField
-    ? parseSparklinePoints(row[sparklineField], rows, sparklineField, labelField)
+    ? parseSparklinePoints(firstRow[sparklineField], rows, sparklineField, labelField)
     : []
   // Resolve aggregation: explicit config wins; otherwise default to 'last'
   // when there is a multi-row sparkline (preserves prior implicit behavior of
   // showing the latest point), else 'first'.
-  const sparkSpansRows = !!sparklineField && rows.length > 1 && !Array.isArray(row[sparklineField])
-  const aggregation: Aggregation = (config.aggregation as Aggregation | undefined)
-    ?? (sparkSpansRows ? 'last' : 'first')
+  const sparkSpansRows = !!sparklineField && rows.length > 1 && !Array.isArray(firstRow[sparklineField])
+  const { value: primaryValue, row } = pickValue(rows, valueCol, config.aggregation ?? (sparkSpansRows ? 'last' : 'first'))
 
-  let primaryValue: unknown
-  if (rows.length === 0) {
-    primaryValue = value
-  } else if (aggregation === 'count') {
-    primaryValue = rows.length
-  } else if (aggregation === 'first') {
-    primaryValue = row[valueCol]
-  } else if (aggregation === 'last') {
-    primaryValue = rows[rows.length - 1][valueCol]
-  } else {
-    const nums = rows.map(r => Number(r[valueCol])).filter(Number.isFinite)
-    if (nums.length === 0) {
-      primaryValue = value
-    } else if (aggregation === 'sum') {
-      primaryValue = nums.reduce((a, b) => a + b, 0)
-    } else if (aggregation === 'avg') {
-      primaryValue = nums.reduce((a, b) => a + b, 0) / nums.length
-    } else if (aggregation === 'min') {
-      primaryValue = Math.min(...nums)
-    } else if (aggregation === 'max') {
-      primaryValue = Math.max(...nums)
-    } else {
-      primaryValue = value
-    }
-  }
-  // Coerce to number for formatter handling. ClickHouse returns Decimal types
-  // as strings (e.g. "18.4300") - Number() drops trailing zeros and gives a
-  // finite JS number we can format consistently with other widget types.
-  const numericValue = typeof primaryValue === 'number' ? primaryValue : Number(primaryValue)
-  const hasNumeric = primaryValue != null && primaryValue !== '' && Number.isFinite(numericValue)
+  // An empty or non-numeric delta (no previous period, a text column) is not shown, not as 0% or NaN%
+  const delta = (deltaCol ? toNumber(row?.[deltaCol]) : null) ?? undefined
+  const isPositive = delta !== undefined && delta > 0
+  const isNegative = delta !== undefined && delta < 0
+  // A caption common to all rows stays under a sum as well
+  const labelCol = config.labelColumn
+  const label = labelCol
+    ? (row ?? (rows.every(r => r[labelCol] === firstRow[labelCol]) ? firstRow : undefined))?.[labelCol]
+    : undefined
+
+  // ClickHouse returns Decimal types as strings (e.g. "18.4300") - the number drops trailing
+  // zeros and is formatted consistently with other widget types.
+  const numericValue = toNumber(primaryValue)
+  const isEmpty = primaryValue === null || primaryValue === undefined || primaryValue === ''
   // 'number' is a legacy alias for 'plain' (older reports stored it before
   // this field was honored). Treat them identically so existing configs
   // keep their semantics after this change.
   const fmtKey = config.format === 'number' ? 'plain' : (config.format || 'plain')
-  const formatter = hasNumeric
-    ? buildValueFormatter(fmtKey, config.currency || 'USD', config.decimals)
-    : undefined
+  const formatter = buildValueFormatter(fmtKey, config.currency || 'USD', config.decimals)
+  const displayValue = numericValue === null
+    ? String(primaryValue)
+    : formatter ? formatter(numericValue) : numericValue.toLocaleString(formatLocale)
+  const formatted = `${config.prefix || ''}${displayValue}${config.suffix || ''}`
 
-  const displayValue = formatter
-    ? formatter(numericValue)
-    : hasNumeric
-      ? numericValue.toLocaleString(formatLocale)
-      : String(primaryValue ?? '—')
-  const formatted = `${prefix}${displayValue}${suffix}`
-
-  const colorMode: ColorMode = config.colorMode === 'gradient' ? 'gradient' : 'step'
-  const statusColor = config.colorStops && config.colorStops.length > 0
-    ? pickColor(numericValue, config.colorStops, colorMode)
+  const statusColor = config.colorStops && config.colorStops.length > 0 && numericValue !== null
+    ? pickThresholdColor(numericValue, config.colorStops, config.colorMode === 'gradient' ? 'gradient' : 'step')
     : undefined
 
   // Semi-transparent background tint - only when explicitly enabled. Default: color the
@@ -272,8 +208,8 @@ export default function KpiCard({ data, title, chartConfig }: Props) {
   const SVG_W = 100
   const SVG_H = 24
   const sparkValues = sparklinePoints.map(p => p.value)
-  const sparkMin = sparkValues.length ? Math.min(...sparkValues) : 0
-  const sparkMax = sparkValues.length ? Math.max(...sparkValues) : 0
+  const sparkMin = sparkValues.reduce((a, b) => Math.min(a, b), sparkValues[0] ?? 0)
+  const sparkMax = sparkValues.reduce((a, b) => Math.max(a, b), sparkValues[0] ?? 0)
   const sparkRange = sparkMax - sparkMin || 1
   const sparklinePath = sparklinePoints.length > 1
     ? buildSparklinePath(sparklinePoints, SVG_W, SVG_H, sparkMin, sparkRange)
@@ -300,26 +236,36 @@ export default function KpiCard({ data, title, chartConfig }: Props) {
     : 0
 
   return (
-    <div className="h-full flex flex-col justify-center px-4 rounded-lg" style={tintStyle}>
+    <div className="@container h-full flex flex-col justify-center px-4 rounded-lg" style={tintStyle}>
       {(title || config.description) && (
-        <div className="flex items-center gap-1 mb-1">
+        <div className="flex items-center gap-1 mb-1 pe-3">
           {title && (
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+            <p className="min-w-0 text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider line-clamp-2" title={title}>
               {title}
             </p>
           )}
           <InfoTooltip description={config.description} />
         </div>
       )}
-      <p
-        className={clsx('text-3xl font-bold', !statusColor && 'text-slate-800 dark:text-white')}
-        style={statusColor ? { color: statusColor } : undefined}
-      >
-        {formatted}
-      </p>
-      {config.labelColumn && row[config.labelColumn] != null && row[config.labelColumn] !== '' && (
-        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 truncate">
-          {String(row[config.labelColumn])}
+      {isEmpty ? (
+        <p className="py-1 text-lg text-slate-400 dark:text-slate-500">{t('common.no_data')}</p>
+      ) : (
+        <p
+          className={clsx('text-3xl font-bold', numericValue === null ? 'break-words' : 'whitespace-nowrap',
+            !statusColor && 'text-slate-800 dark:text-white')}
+          // A number too long for the card gets smaller to stay in one line
+          style={{
+            color: statusColor,
+            fontSize: numericValue === null ? undefined : `max(0.875rem, min(1.875rem, ${(160 / formatted.length).toFixed(1)}cqw))`,
+          }}
+          title={formatted}
+        >
+          {formatted}
+        </p>
+      )}
+      {label !== null && label !== undefined && label !== '' && (
+        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 truncate" title={String(label)}>
+          {String(label)}
         </p>
       )}
       {delta !== undefined && (
@@ -331,7 +277,7 @@ export default function KpiCard({ data, title, chartConfig }: Props) {
         )}>
           {isPositive ? <TrendingUp className="w-4 h-4" /> : isNegative ? <TrendingDown className="w-4 h-4" /> : <Minus className="w-4 h-4" />}
           {/* In a right-to-left interface the sign would move behind the number */}
-          <span dir="ltr">{delta > 0 ? '+' : ''}{delta}%</span>
+          <span dir="ltr">{delta > 0 ? '+' : ''}{delta.toLocaleString(formatLocale, { maximumFractionDigits: 2 })}%</span>
         </div>
       )}
       {sparklinePath && (
@@ -374,7 +320,7 @@ export default function KpiCard({ data, title, chartConfig }: Props) {
               }}
             >
               {hoverPoint.label && <span className="opacity-80">{hoverPoint.label}: </span>}
-              <strong>{Number.isFinite(hoverPoint.value) ? hoverPoint.value.toLocaleString(formatLocale) : '—'}</strong>
+              <strong>{hoverPoint.value.toLocaleString(formatLocale)}</strong>
             </div>
           )}
         </div>

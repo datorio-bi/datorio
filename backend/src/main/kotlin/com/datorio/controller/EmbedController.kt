@@ -4,6 +4,7 @@ import com.datorio.model.dto.*
 import com.datorio.service.EmbedService
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.*
 
@@ -24,13 +25,13 @@ class EmbedTokenController(
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAuthority('REPORT_EDIT')")
     fun getById(@PathVariable id: Long): EmbedTokenResponse {
         return embedService.getToken(id)
     }
 
     @GetMapping("/report/{reportId}")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAuthority('REPORT_EDIT')")
     fun listForReport(@PathVariable reportId: Long): List<EmbedTokenResponse> {
         return embedService.listTokensForReport(reportId)
     }
@@ -55,26 +56,36 @@ class EmbedRenderController(
 
     /**
      * Render report data via embed token.
-     * This endpoint is PUBLIC — no JWT required.
+     * This endpoint is PUBLIC - no JWT required.
      * Security is based on the token validity.
      */
     @GetMapping("/{token}")
     fun renderEmbed(
         @PathVariable token: String,
         @RequestParam params: Map<String, String>,
+        @RequestHeader(value = EMBED_ORIGIN, required = false) embedOrigin: String?,
         @RequestHeader(value = "Origin", required = false) origin: String?
-    ): ResponseEntity<RenderReportResponse> {
-        // CORS check
-        if (!embedService.isOriginAllowed(token, origin)) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
-        }
+    ): RenderReportResponse {
+        requireAllowed(token, embedOrigin ?: origin)
+        return embedService.renderByToken(token, params - "token")
+    }
 
-        val extraParams: Map<String, Any?> = params.filterKeys { it != "token" }
-        val result = embedService.renderByToken(token, extraParams)
+    @GetMapping("/{token}/layout")
+    fun layout(
+        @PathVariable token: String,
+        @RequestHeader(value = EMBED_ORIGIN, required = false) embedOrigin: String?,
+        @RequestHeader(value = "Origin", required = false) origin: String?
+    ): EmbedLayoutResponse {
+        requireAllowed(token, embedOrigin ?: origin)
+        return embedService.layoutByToken(token)
+    }
 
-        return ResponseEntity.ok()
-            .header("X-Frame-Options", "ALLOWALL")
-            .header("Access-Control-Allow-Origin", origin ?: "*")
-            .body(result)
+    private fun requireAllowed(token: String, origin: String?) {
+        if (!embedService.isOriginAllowed(token, origin)) throw AccessDeniedException("This site may not show the report")
+    }
+
+    private companion object {
+        // The page that holds the frame: the embed page reports it, as the browser sends no Origin for its own requests
+        const val EMBED_ORIGIN = "X-Embed-Origin"
     }
 }

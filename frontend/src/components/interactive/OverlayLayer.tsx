@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { OverlayItem } from '@/types'
-import { GripHorizontal } from 'lucide-react'
+import { GripHorizontal, X } from 'lucide-react'
+import { safeImageUrl, safeUrl, sanitizeHtml } from '@/utils/sanitizeHtml'
 
 interface Props {
   overlays: OverlayItem[]
@@ -34,7 +35,7 @@ export default function OverlayLayer({ overlays, editable = false, onUpdate, onD
 
   return (
     <div
-      className="absolute inset-0 pointer-events-none"
+      className="absolute inset-0 z-10 pointer-events-none"
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
     >
@@ -62,10 +63,10 @@ export default function OverlayLayer({ overlays, editable = false, onUpdate, onD
           {editable && (
             <div className="absolute -top-5 left-0 flex items-center gap-1 bg-white dark:bg-slate-700 rounded-sm px-1 py-0.5 shadow-sm text-[10px] opacity-0 hover:opacity-100 transition-opacity">
               <GripHorizontal className="w-3 h-3 text-slate-400" />
-              <button
+              <button type="button"
                 onClick={(e) => { e.stopPropagation(); onDelete?.(overlay.id) }}
-                className="text-red-400 hover:text-red-600 font-bold"
-              >×</button>
+                className="text-red-400 hover:text-red-600"
+              ><X className="w-3 h-3" /></button>
             </div>
           )}
 
@@ -76,14 +77,14 @@ export default function OverlayLayer({ overlays, editable = false, onUpdate, onD
           {overlay.overlayType === 'TEXT' && (
             <div
               className="w-full h-full overflow-hidden text-sm"
-              dangerouslySetInnerHTML={{ __html: overlay.content || '' }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(overlay.content || '') }}
             />
           )}
 
           {overlay.overlayType === 'SHAPE' && (
             <div
               className="w-full h-full"
-              dangerouslySetInnerHTML={{ __html: overlay.content || '' }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(overlay.content || '') }}
             />
           )}
 
@@ -101,19 +102,22 @@ export default function OverlayLayer({ overlays, editable = false, onUpdate, onD
 function OverlayImage({ src, linkUrl, width, height }: {
   src: string; linkUrl?: string | null; width: number; height: number
 }) {
+  const source = safeImageUrl(src)
+  const link = safeUrl(linkUrl)
+  if (!source) return null
   const img = (
     <img
-      src={src}
-      alt="overlay"
+      src={source}
+      alt=""
       className="w-full h-full object-contain"
       style={{ width, height }}
       draggable={false}
     />
   )
 
-  if (linkUrl) {
+  if (link) {
     return (
-      <a href={linkUrl} target="_blank" rel="noopener noreferrer">
+      <a href={link} target="_blank" rel="noopener noreferrer">
         {img}
       </a>
     )

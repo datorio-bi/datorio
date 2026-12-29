@@ -1,5 +1,5 @@
 import api from './client'
-import type { ExportStatusResponse, EmailDeliveryResponse, EmbedToken } from '@/types'
+import type { EmailDeliveryResponse, EmbedToken } from '@/types'
 
 export interface ReportSnapshot {
   reportName: string
@@ -11,25 +11,40 @@ export interface ReportSnapshot {
   }>
 }
 
+/** The name of the file from Content-Disposition: filename*=UTF-8''... or filename="..." */
+function fileNameOf(disposition: unknown): string | undefined {
+  const header = String(disposition ?? '')
+  const encoded = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header)?.[1]
+  if (encoded) {
+    try { return decodeURIComponent(encoded.trim()) } catch { /* the plain name below */ }
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(header)?.[1]?.trim()
+  return plain && !plain.startsWith('=?') ? plain : undefined
+}
+
+/** A failed file request carries the error of the server as a blob: read the message out of it */
+async function withServerMessage(err: unknown): Promise<never> {
+  const response = (err as { response?: { data?: unknown } })?.response
+  if (response?.data instanceof Blob) {
+    try { response.data = JSON.parse(await response.data.text()) } catch { /* not a JSON answer */ }
+  }
+  throw err
+}
+
 export const exportApi = {
-  // Direct download (returns blob). If `snapshot` is provided, the backend
+  // Direct download. If `snapshot` is provided, the backend
   // formats that exact data instead of re-rendering the report.
   download: (
     reportId: number,
     format: string,
     parameters?: Record<string, unknown>,
     snapshot?: ReportSnapshot,
-  ) =>
-    api.post(
+  ): Promise<{ blob: Blob; filename?: string }> =>
+    api.post<Blob>(
       `/export/reports/${reportId}`,
       { format, parameters, snapshot },
       { responseType: 'blob' },
-    ).then(r => r.data),
-
-  // Export & save (returns download URL)
-  exportAndSave: (reportId: number, format: string, parameters?: Record<string, unknown>) =>
-    api.post<ExportStatusResponse>(`/export/reports/${reportId}/save`, { format, parameters })
-      .then(r => r.data),
+    ).then(r => ({ blob: r.data, filename: fileNameOf(r.headers['content-disposition']) }), withServerMessage),
 
   // Email report
   emailReport: (reportId: number, data: {

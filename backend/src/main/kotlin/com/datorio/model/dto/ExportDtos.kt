@@ -78,3 +78,12 @@ data class EmbedTokenResponse(
     val allowedDomains: String?,
     val createdAt: Instant
 )
+
+/** How the widgets of an embedded report are laid out; the data comes from the render. */
+data class EmbedLayoutResponse(
+    val containers: List<ContainerResponse>,
+    val chartLayers: Map<Long, List<ChartLayerResponse>>,
+    val overlays: List<OverlayResponse>,
+    val annotations: Map<Long, List<AnnotationResponse>>,
+    val tooltips: Map<Long, TooltipConfigResponse>
+)

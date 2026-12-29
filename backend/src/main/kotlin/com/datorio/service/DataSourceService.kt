@@ -1,17 +1,22 @@
 package com.datorio.service
 
 import com.datorio.datasource.ConnectionManager
+import com.datorio.datasource.ColumnInfo
 import com.datorio.datasource.TableInfo
 import com.datorio.model.DataSource
 import com.datorio.model.dto.*
 import com.datorio.query.ReadOnlySql
+import com.datorio.repository.DataModelRepository
 import com.datorio.repository.DataSourceRepository
 import com.datorio.repository.ImportSourceRepository
+import com.datorio.repository.ReportWidgetRepository
 import com.datorio.repository.SavedQueryRepository
 import com.datorio.repository.UserRepository
 import com.datorio.security.SecretCipher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 
 @Service
 class DataSourceService(
@@ -20,7 +25,10 @@ class DataSourceService(
     private val connectionManager: ConnectionManager,
     private val secretCipher: SecretCipher,
     private val savedQueryRepository: SavedQueryRepository,
-    private val importSourceRepository: ImportSourceRepository
+    private val importSourceRepository: ImportSourceRepository,
+    private val modelRepository: DataModelRepository,
+    private val widgetRepository: ReportWidgetRepository,
+    private val schemaService: SchemaService
 ) {
     fun findAll(): List<DataSourceResponse> {
         return dataSourceRepository.findByIsActiveTrue().map { it.toResponse() }
@@ -43,7 +51,7 @@ class DataSourceService(
             databaseName = request.databaseName.trim(),
             username = request.username,
             passwordEnc = secretCipher.encrypt(request.password),
-            extraParams = request.extraParams,
+            extraParams = request.extraParams ?: emptyMap(),
             createdBy = user
         )
         return dataSourceRepository.save(ds).toResponse()
@@ -54,19 +62,21 @@ class DataSourceService(
         val ds = getEntity(id)
         ds.name = request.name
         ds.description = request.description
+        ds.type = request.type
         ds.host = request.host.trim()
         ds.port = request.port
         ds.databaseName = request.databaseName.trim()
         ds.username = request.username
-        if (request.password != null) {
+        // The form does not show the stored password, so an empty field means "keep it"
+        if (!request.password.isNullOrEmpty()) {
             ds.passwordEnc = secretCipher.encrypt(request.password)
         } else if (!secretCipher.isEncrypted(ds.passwordEnc)) {
             ds.passwordEnc = secretCipher.encrypt(ds.passwordEnc)
         }
-        ds.extraParams = request.extraParams
+        request.extraParams?.let { ds.extraParams = it }
         ds.updatedAt = java.time.OffsetDateTime.now()
 
-        connectionManager.evictPool(id)  // force pool recreation
+        forgetConnection(id)
         return dataSourceRepository.save(ds).toResponse()
     }
 
@@ -77,11 +87,26 @@ class DataSourceService(
         // would be a 500 with no explanation, so name what still uses it
         val queries = savedQueryRepository.findByDatasourceId(id).size
         val sources = importSourceRepository.findAll().count { it.datasource.id == id }
-        require(queries == 0 && sources == 0) {
-            "The data source is still used by $queries saved query(ies) and $sources import source(s); delete or move them first"
+        val models = modelRepository.countByDatasourceId(id)
+        val widgets = widgetRepository.countByDatasourceId(id)
+        require(queries == 0 && sources == 0 && models == 0L && widgets == 0L) {
+            "The data source is still used by $queries saved query(ies), $sources import source(s), $models data model(s) " +
+                "and $widgets report widget(s); delete or move them first"
         }
-        connectionManager.evictPool(id)
+        forgetConnection(id)
         dataSourceRepository.deleteById(id)
+    }
+
+    // After the commit: a query running before it would open a new pool with the old settings
+    private fun forgetConnection(id: Long) {
+        val forget = {
+            connectionManager.evictPool(id)
+            schemaService.invalidate(id)
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return forget()
+        TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+            override fun afterCommit() = forget()
+        })
     }
 
     fun testConnection(id: Long): ConnectionTestResult {
@@ -95,9 +120,8 @@ class DataSourceService(
         return connectionManager.executeQuery(ds, request.sql, request.limit)
     }
 
-    fun getSchema(id: Long): List<TableInfo> {
-        val ds = getEntity(id)
-        return connectionManager.getSchemaInfo(ds)
+    fun getSchema(id: Long): List<TableInfo> = schemaService.getSchema(id).tables.map { table ->
+        TableInfo(table.name, table.type, table.columns.map { ColumnInfo(it.name, it.type, it.nullable) })
     }
 
     private fun getEntity(id: Long): DataSource {

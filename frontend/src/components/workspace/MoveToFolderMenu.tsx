@@ -1,87 +1,93 @@
-import { useState } from 'react'
-import { FolderInput } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Folder, FolderInput, FolderMinus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { workspaceApi, FolderDto } from '@/api/workspace'
 import toast from 'react-hot-toast'
+import { workspaceApi, type FolderDto } from '@/api/workspace'
+import { useAuthStore } from '@/store/authStore'
+import Floating from '@/components/common/Floating'
+import { apiErrorMessage, toastApiError } from '@/components/common/apiError'
+import { flattenFolders } from './folders'
 
 interface Props {
   objectType: string
   objectId: number
+  /** The folder the object is shown in: it leaves this one. Without it the object is only added. */
+  fromFolderId?: number | null
   className?: string
   size?: number
-  // Called after a successful move so the caller can refresh folder contents.
-  onMoved?: (folderId: number) => void
+  /** Called after a successful move so the caller can refresh folder contents. */
+  onMoved?: (folderId: number | null) => void
 }
 
-// Folder picker for moving a report (or any workspace object) into a folder.
-// Backend exposes POST /workspace/folders/{id}/items; this is the only UI entry
-// point. Self-contained: fetches the folder list when opened.
-export default function MoveToFolderMenu({ objectType, objectId, className, size = 14, onMoved }: Props) {
+/** Folder picker for a report or another object of the workspace; subfolders are shown under their parents */
+export default function MoveToFolderMenu({ objectType, objectId, fromFolderId = null, className, size = 14, onMoved }: Props) {
   const { t } = useTranslation()
+  const userId = useAuthStore(s => s.user?.id)
+  const anchorRef = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
-  const [folders, setFolders] = useState<FolderDto[]>([])
-  const [loading, setLoading] = useState(false)
+  const [tree, setTree] = useState<FolderDto[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const toggle = async (e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
     if (open) { setOpen(false); return }
     setOpen(true)
-    setLoading(true)
+    setTree(null)
+    setError(null)
     try {
-      setFolders(await workspaceApi.getFolderTree())
-    } catch {
-      toast.error(t('common.failed_to_load'))
-    } finally {
-      setLoading(false)
+      setTree(await workspaceApi.getFolderTree())
+    } catch (err) {
+      setError(apiErrorMessage(err, t('common.failed_to_load')))
     }
   }
 
-  const move = async (e: React.MouseEvent, folderId: number) => {
-    e.preventDefault()
-    e.stopPropagation()
+  const folders = flattenFolders(tree ?? [])
+  // Only the owner of a folder may change what is in it
+  const source = folders.find(f => f.id === fromFolderId && f.ownerId === userId)
+
+  const move = async (target: number | null) => {
+    setOpen(false)
     try {
-      await workspaceApi.addToFolder(folderId, objectType, objectId)
-      toast.success(t('workspace.moved_to_folder'))
-      setOpen(false)
-      onMoved?.(folderId)
-    } catch {
-      toast.error(t('workspace.failed_move_to_folder'))
+      if (target !== null) await workspaceApi.addToFolder(target, objectType, objectId)
+      if (source && source.id !== target) await workspaceApi.removeFromFolder(source.id, objectType, objectId)
+      toast.success(t(target === null ? 'workspace.removed_from_folder' : 'workspace.moved_to_folder'))
+      onMoved?.(target)
+    } catch (err) {
+      toastApiError(err, t('workspace.failed_move_to_folder'))
     }
   }
+
+  const item = 'flex items-center gap-2 w-full px-3 py-1.5 text-sm text-left rounded-md text-slate-700 dark:text-slate-200 hover:bg-surface-100 dark:hover:bg-dark-surface-100 disabled:opacity-50'
+  const own = folders.filter(f => f.ownerId === userId)
 
   return (
-    <div className="relative inline-flex">
-      <button
-        type="button"
-        onClick={toggle}
-        title={t('workspace.move_to_folder')}
-        className={className || 'btn-ghost p-1.5 text-xs'}
-      >
+    <span ref={anchorRef} className="inline-flex">
+      <button type="button" onClick={toggle} title={t('workspace.move_to_folder')} aria-label={t('workspace.move_to_folder')}
+        aria-expanded={open} className={className || 'btn-ghost p-1.5 text-xs'}>
         <FolderInput style={{ width: size, height: size }} />
       </button>
       {open && (
-        <>
-          <div className="fixed inset-0 z-10" onClick={e => { e.preventDefault(); e.stopPropagation(); setOpen(false) }} />
-          <div className="absolute right-0 top-full z-20 mt-1 w-52 max-h-64 overflow-auto rounded-lg border border-surface-200 dark:border-dark-surface-100 bg-white dark:bg-dark-surface-50 shadow-lg py-1">
-            <p className="px-3 py-1 text-[10px] uppercase tracking-wide text-slate-400">{t('workspace.move_to_folder')}</p>
-            {loading ? (
-              <p className="px-3 py-2 text-xs text-slate-400">...</p>
-            ) : folders.length === 0 ? (
-              <p className="px-3 py-2 text-xs text-slate-400">{t('workspace.no_folders')}</p>
-            ) : folders.map(f => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={e => move(e, f.id)}
-                className="w-full text-left px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-surface-100 dark:hover:bg-dark-surface-100 truncate"
-              >
-                {f.name}
+        <Floating anchorRef={anchorRef} align="end" minWidth={260} onClose={() => setOpen(false)}>
+          <p className="px-4 pt-2 pb-1 text-xs font-medium text-slate-400">{t('workspace.move_to_folder')}</p>
+          <div className="overflow-y-auto p-1 pt-0">
+            {error ? <p className="px-3 py-2 text-sm text-red-600 dark:text-red-400">{error}</p>
+              : !tree ? <p className="px-3 py-2 text-sm text-slate-400">{t('common.loading')}</p>
+                : own.length === 0 ? <p className="px-3 py-2 text-sm text-slate-400">{t('workspace.no_folders')}</p>
+                  : own.map(f => (
+                    <button key={f.id} type="button" className={item} disabled={f.id === fromFolderId} title={f.path}
+                      style={{ paddingLeft: 12 + f.depth * 16 }} onClick={() => move(f.id)}>
+                      <Folder className="w-4 h-4 shrink-0 text-brand-500" /> <span className="truncate">{f.name}</span>
+                    </button>
+                  ))}
+            {source && (
+              <button type="button" className={`${item} mt-1 border-t border-surface-200 dark:border-dark-surface-100 rounded-t-none`} onClick={() => move(null)}>
+                <FolderMinus className="w-4 h-4 shrink-0" /> {t('workspace.remove_from_folder')}
               </button>
-            ))}
+            )}
           </div>
-        </>
+        </Floating>
       )}
-    </div>
+    </span>
   )
 }

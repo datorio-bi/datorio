@@ -1,7 +1,10 @@
 // ── Auth ──
 export interface LoginRequest { username: string; password: string }
 export interface AuthResponse { accessToken: string; refreshToken: string; username: string; roles: string[]; language: string }
-export interface User { username: string; roles: string[]; permissions: string[]; language: string }
+export interface User {
+  id: number; username: string; email?: string; displayName?: string | null
+  roles: string[]; permissions: string[]; language: string
+}
 
 // ── DataSource ──
 export interface DataSource {
@@ -15,12 +18,19 @@ export interface DataSourceForm {
 }
 
 // ── Query ──
-export interface SavedQuery {
+export interface SavedQueryListItem {
   id: number; name: string; description?: string
   datasourceId: number; datasourceName: string
-  queryMode: 'RAW' | 'VISUAL'; sqlText: string
+  queryMode: 'RAW' | 'VISUAL'
   isFavorite: boolean; executionCount: number
-  lastExecutedAt?: string; updatedAt: string
+  createdBy?: string; lastExecutedAt?: string; updatedAt: string
+}
+export interface SavedQuery extends SavedQueryListItem {
+  sqlText: string; currentVersionNumber?: number
+}
+export interface QueryVersion {
+  id: number; versionNumber: number; sqlText?: string
+  changeNote?: string; createdBy?: string; createdAt: string
 }
 export interface QueryResult {
   columns: ColumnMeta[]; rows: Record<string, unknown>[]
@@ -75,6 +85,8 @@ export interface RenderedWidget {
   body?: string
   chartConfig?: string; position?: string; style?: string
   data?: WidgetData; error?: string
+  /** Rows of the chart series that have their own query, by layer id */
+  layerData?: Record<number, WidgetData>
 }
 export interface WidgetData {
   columns: string[]; rows: Record<string, unknown>[]
@@ -95,6 +107,9 @@ export interface Schedule {
   cronExpression: string; isActive: boolean
   outputFormat: string; lastRunAt?: string
   lastStatus?: string; lastError?: string
+  // JSON texts: an object of values and an array of addresses
+  parameters: string; recipients: string
+  nextRunAt?: string; timeZone: string
 }
 
 // ── Common ──
@@ -137,6 +152,7 @@ export interface ScriptCreateRequest {
   code: string
   isLibrary?: boolean
   tags?: string[]
+  config?: Record<string, unknown>
 }
 
 export interface ScriptUpdateRequest {
@@ -147,6 +163,7 @@ export interface ScriptUpdateRequest {
   isActive?: boolean
   isLibrary?: boolean
   tags?: string[]
+  config?: Record<string, unknown>
 }
 
 export interface ScriptExecuteRequest {
@@ -157,6 +174,7 @@ export interface ScriptExecuteRequest {
     rows: unknown[][]
     parameters: Record<string, unknown>
   }
+  /** Without them a saved script takes its own */
   libraries?: number[]
 }
 
@@ -167,6 +185,7 @@ export interface ScriptExecuteResponse {
   logs: string[]
   executionMs: number
   status: 'SUCCESS' | 'ERROR' | 'TIMEOUT'
+  error?: string | null
 }
 
 export interface ScriptExecution {
@@ -234,13 +253,6 @@ export interface DrillNavigateResponse {
 }
 
 // ── Export ──
-export interface ExportStatusResponse {
-  snapshotId: number
-  status: string
-  format: string
-  downloadUrl: string | null
-}
-
 export interface EmailDeliveryResponse {
   success: boolean
   recipientCount: number
@@ -317,24 +329,28 @@ export interface DataAlert {
   checkIntervalMin: number
   createdAt: string
   updatedAt: string
+  reportName: string | null
+  widgetTitle: string | null
 }
 
 export interface AlertCreateRequest {
   name: string
   description?: string
   reportId: number
-  widgetId?: number
+  widgetId?: number | null
+  conditionType?: DataAlert['conditionType']
   fieldName: string
   operator?: DataAlert['operator']
   thresholdValue?: number
   thresholdHigh?: number
+  notificationType?: DataAlert['notificationType']
+  recipients?: string
+  webhookUrl?: string
   checkIntervalMin?: number
 }
 
-export interface AlertUpdateRequest {
-  name?: string
-  operator?: DataAlert['operator']
-  thresholdValue?: number
+// The target changes only when reportId is sent; then a missing widgetId means the first widget with data
+export interface AlertUpdateRequest extends Partial<AlertCreateRequest> {
   isActive?: boolean
 }
 
@@ -393,6 +409,7 @@ export interface ChartLayerItem {
   chartType: string; axis: string; color?: string; opacity: number
   isVisible: boolean; sortOrder: number
   seriesConfig: Record<string, unknown>; categoryField?: string; valueField?: string
+  paramMapping?: Record<string, unknown>
   createdAt: string
 }
 export interface ChartLayerRequest {
@@ -420,6 +437,7 @@ export interface DashboardActionRequest {
   sourceField?: string; targetField?: string
   targetReportId?: number; urlTemplate?: string
   config?: Record<string, unknown>
+  isActive?: boolean; sortOrder?: number
 }
 
 export interface VisibilityRuleItem {

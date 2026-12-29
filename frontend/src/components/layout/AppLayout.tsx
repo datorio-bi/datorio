@@ -11,7 +11,7 @@ export default function AppLayout() {
       <Sidebar />
       <div className="flex flex-col flex-1 overflow-hidden">
         <Header />
-        <main className="flex-1 overflow-y-auto p-6 bg-surface-50 dark:bg-dark-surface-0">
+        <main className="isolate flex-1 overflow-y-auto p-6 bg-surface-50 dark:bg-dark-surface-0">
           <ErrorBoundary>
             {/* A page loading for the first time keeps the sidebar and the header on screen */}
             <Suspense fallback={<LoadingSpinner className="h-full" />}>

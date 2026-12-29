@@ -10,6 +10,8 @@ import { authApi } from '@/api/auth'
 import { FORMAT_LOCALES, formatLocale, setFormatLocale, formatLocaleName, formatLocaleSample } from '@/utils/formatLocale'
 import GlobalSearchBar from '@/components/search/GlobalSearchBar'
 import Logo from '@/components/common/Logo'
+import Modal from '@/components/common/Modal'
+import { confirmDialog } from '@/components/common/confirmStore'
 import clsx from 'clsx'
 
 export default function Header() {
@@ -31,8 +33,18 @@ export default function Header() {
       if (langRef.current && !langRef.current.contains(e.target as Node)) setLangOpen(false)
       if (formatRef.current && !formatRef.current.contains(e.target as Node)) setFormatOpen(false)
     }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setMenuOpen(false)
+      setLangOpen(false)
+      setFormatOpen(false)
+    }
     document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', handler)
+      document.removeEventListener('keydown', onKey)
+    }
   }, [])
 
   const handleLanguageChange = async (code: string) => {
@@ -47,23 +59,26 @@ export default function Header() {
   }
 
   // Charts and tables keep the format they were built with, so a new format reloads the page
-  const handleFormatChange = (code: string | undefined) => {
+  const handleFormatChange = async (code: string | undefined) => {
     setFormatOpen(false)
     if (code === formatLocale) return
     const inDesigner = /^\/reports\/(new|[^/]+\/edit)$/.test(location.pathname)
-    if (inDesigner && useDesignerStore.getState().dirty && !window.confirm(t('header.format_reload_confirm'))) return
+    if (inDesigner && useDesignerStore.getState().dirty && !await confirmDialog({
+      title: t('header.format'), message: t('header.format_reload_confirm'), confirmText: t('common.apply'), danger: true,
+    })) return
     setFormatLocale(code)
     window.location.reload()
   }
 
   return (
-    <header className="h-14 flex items-center justify-between px-6 bg-white dark:bg-dark-surface-50
+    <header className="h-14 flex items-center justify-between gap-3 px-3 sm:px-6 bg-white dark:bg-dark-surface-50
                         border-b border-surface-200 dark:border-dark-surface-100 shrink-0">
       <GlobalSearchBar />
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
         {/* Theme toggle */}
-        <button onClick={toggle} className="btn-ghost p-2 rounded-lg">
+        <button onClick={toggle} className="btn-ghost p-2 rounded-lg"
+          title={t(isDark ? 'header.theme_light' : 'header.theme_dark')} aria-label={t(isDark ? 'header.theme_light' : 'header.theme_dark')}>
           {isDark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
         </button>
 
@@ -99,7 +114,7 @@ export default function Header() {
             <Hash className="w-5 h-5" />
           </button>
           {formatOpen && (
-            <div className="absolute right-0 mt-2 w-96 bg-white dark:bg-dark-surface-50 rounded-xl shadow-xl border border-surface-200 dark:border-dark-surface-100 p-1 z-50 max-h-80 overflow-y-auto">
+            <div className="absolute right-0 mt-2 w-96 max-w-[calc(100vw-2rem)] bg-white dark:bg-dark-surface-50 rounded-xl shadow-xl border border-surface-200 dark:border-dark-surface-100 p-1 z-50 max-h-80 overflow-y-auto">
               <div className="px-3 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">{t('header.format')}</div>
               {[undefined, ...FORMAT_LOCALES].map(code => {
                 const [num, date] = formatLocaleSample(code)
@@ -134,14 +149,15 @@ export default function Header() {
             <div className="w-7 h-7 rounded-full bg-brand-100 dark:bg-brand-900/50 flex items-center justify-center">
               <User className="w-4 h-4 text-brand-600 dark:text-brand-400" />
             </div>
-            <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              {user?.username || t('common.user')}
+            <span className="hidden md:block max-w-40 truncate text-sm font-medium text-slate-700 dark:text-slate-300">
+              {user?.displayName || user?.username || t('common.user')}
             </span>
           </button>
 
           {menuOpen && (
             <div className="absolute right-0 mt-2 w-48 card p-1 z-50 shadow-lg">
               <div className="px-3 py-2 text-xs text-slate-500 dark:text-slate-400 border-b border-surface-200 dark:border-dark-surface-100">
+                <div className="font-medium text-slate-700 dark:text-slate-300 break-all">{user?.username}</div>
                 {user?.roles?.join(', ') || t('common.no_roles')}
               </div>
               <a
@@ -175,34 +191,35 @@ export default function Header() {
       </div>
 
       {aboutOpen && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50" onClick={() => setAboutOpen(false)}>
-          <div className="bg-white dark:bg-dark-surface-50 rounded-xl shadow-2xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-3 mb-4">
+        <Modal
+          size="sm"
+          title={
+            <span className="flex items-center gap-3">
               <Logo className="w-10 h-10 shrink-0" />
-              <div>
-                <h3 className="text-lg font-semibold text-slate-800 dark:text-white">Datorio BI Platform</h3>
-                <p className="text-xs text-slate-400">{t('header.about_version', { version: __APP_VERSION__ })}</p>
-              </div>
-            </div>
-            <div className="space-y-2 text-sm text-slate-600 dark:text-slate-400">
-              <p><strong>Frontend:</strong> React, TypeScript, Vite, TailwindCSS, ECharts</p>
-              <p><strong>Backend:</strong> Spring Boot, Kotlin, PostgreSQL</p>
-              <p><strong>{t('header.about_charts')}:</strong> 17</p>
-              <p><strong>{t('header.about_languages')}:</strong> 28</p>
-            </div>
-            <div className="flex justify-between items-center mt-5">
-              <a
-                href="/dashboard-guide.html"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm text-brand-600 dark:text-brand-400 hover:underline"
-              >
+              <span>
+                Datorio BI Platform
+                <span className="block text-xs font-normal text-slate-400">{t('header.about_version', { version: __APP_VERSION__ })}</span>
+              </span>
+            </span>
+          }
+          onClose={() => setAboutOpen(false)}
+          footer={
+            <>
+              <a href="/dashboard-guide.html" target="_blank" rel="noopener noreferrer"
+                className="me-auto text-sm text-brand-600 dark:text-brand-400 hover:underline">
                 {t('header.documentation')}
               </a>
-              <button onClick={() => setAboutOpen(false)} className="btn-secondary text-sm">{t('common.close')}</button>
-            </div>
+              <button onClick={() => setAboutOpen(false)} className="btn-secondary">{t('common.close')}</button>
+            </>
+          }
+        >
+          <div className="space-y-2 text-sm text-slate-600 dark:text-slate-400">
+            <p><strong>Frontend:</strong> React, TypeScript, Vite, TailwindCSS, ECharts</p>
+            <p><strong>Backend:</strong> Spring Boot, Kotlin, PostgreSQL</p>
+            <p><strong>{t('header.about_charts')}:</strong> 17</p>
+            <p><strong>{t('header.about_languages')}:</strong> {SUPPORTED_LANGUAGES.length}</p>
           </div>
-        </div>
+        </Modal>
       )}
     </header>
   )

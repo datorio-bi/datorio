@@ -6,7 +6,9 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.security.core.userdetails.UserDetails
 import org.springframework.security.core.userdetails.UserDetailsService
+import org.springframework.security.core.userdetails.UsernameNotFoundException
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
@@ -24,32 +26,24 @@ class JwtAuthenticationFilter(
         filterChain: FilterChain
     ) {
         val token = extractToken(request)
-
         if (token != null) {
-            if (jwtTokenProvider.validateToken(token)) {
-                // Standard JWT authentication
-                val username = jwtTokenProvider.getUsernameFromToken(token)
-                val userDetails = userDetailsService.loadUserByUsername(username)
-                val authentication = UsernamePasswordAuthenticationToken(
-                    userDetails, null, userDetails.authorities
-                )
+            val username = if (token.startsWith(API_KEY_PREFIX)) apiKeyService.authenticateByRawKey(token)
+                else jwtTokenProvider.usernameOfAccessToken(token)
+            username?.let { loadActiveUser(it) }?.let { userDetails ->
+                val authentication = UsernamePasswordAuthenticationToken(userDetails, null, userDetails.authorities)
                 authentication.details = WebAuthenticationDetailsSource().buildDetails(request)
                 SecurityContextHolder.getContext().authentication = authentication
-            } else if (token.startsWith("dat_")) {
-                // API key authentication
-                val username = apiKeyService.authenticateByRawKey(token)
-                if (username != null) {
-                    val userDetails = userDetailsService.loadUserByUsername(username)
-                    val authentication = UsernamePasswordAuthenticationToken(
-                        userDetails, null, userDetails.authorities
-                    )
-                    authentication.details = WebAuthenticationDetailsSource().buildDetails(request)
-                    SecurityContextHolder.getContext().authentication = authentication
-                }
             }
         }
 
         filterChain.doFilter(request, response)
+    }
+
+    /** A user deleted or deactivated after the token or the key was issued is not let in. */
+    private fun loadActiveUser(username: String): UserDetails? = try {
+        userDetailsService.loadUserByUsername(username).takeIf { it.isEnabled }
+    } catch (_: UsernameNotFoundException) {
+        null
     }
 
     private fun extractToken(request: HttpServletRequest): String? {
@@ -62,5 +56,9 @@ class JwtAuthenticationFilter(
             return request.getParameter("token")
         }
         return null
+    }
+
+    companion object {
+        private const val API_KEY_PREFIX = "dat_"
     }
 }

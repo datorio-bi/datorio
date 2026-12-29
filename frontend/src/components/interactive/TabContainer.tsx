@@ -1,114 +1,104 @@
 import { useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import clsx from 'clsx'
-import type { ContainerItem } from '@/api/visualization'
 
-interface TabContainerProps {
-  container: ContainerItem
-  children: React.ReactNode[]   // child widget elements in order of childWidgetIds
-  labels?: string[]             // optional tab labels; falls back to "Tab N"
-  onTabChange?: (idx: number) => void
+export interface ContainerTab {
+  /** Index of the stored group: it stays the same when a group before it is hidden */
+  key: number
+  label: string
+  content: ReactNode
 }
 
-export default function TabContainer({ container, children, labels: propLabels, onTabChange }: TabContainerProps) {
-  const { t } = useTranslation()
-  const [activeIdx, setActiveIdx] = useState(container.activeTab || 0)
+interface TabContainerProps {
+  type: string
+  tabs: ContainerTab[]
+  active: number
+  onTabChange: (key: number) => void
+  autoDistribute?: boolean
+}
 
-  const handleTabChange = (i: number) => {
-    setActiveIdx(i)
-    onTabChange?.(i)
-  }
-  const [expandedSet, setExpandedSet] = useState<Set<number>>(new Set([0]))
+export default function TabContainer({ type, tabs, active, onTabChange, autoDistribute = false }: TabContainerProps) {
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set(tabs.slice(0, 1).map(tab => tab.key)))
 
-  const labels = children.map((_, i) =>
-    propLabels?.[i] || t('interactive.tab_default', { number: i + 1 })
-  )
-
-  if (container.containerType === 'TABS') {
+  if (type === 'TABS') {
+    const current = tabs.find(tab => tab.key === active) ?? tabs[0]
+    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+      const forward = (e.key === 'ArrowRight') !== (document.documentElement.dir === 'rtl')
+      const next = tabs[(tabs.indexOf(current) + (forward ? 1 : -1) + tabs.length) % tabs.length]
+      onTabChange(next.key)
+      e.currentTarget.querySelector<HTMLElement>(`[data-tab="${next.key}"]`)?.focus()
+    }
     return (
-      <div className="h-full flex flex-col">
-        {/* Tab header */}
-        <div className="flex border-b border-surface-200 dark:border-dark-surface-100 mb-2 shrink-0">
-          {labels.map((label, i) => (
-            <button
-              key={i}
-              onClick={() => handleTabChange(i)}
-              className={clsx(
-                'px-4 py-2 text-xs font-medium transition-colors border-b-2 -mb-px',
-                i === activeIdx
-                  ? 'border-brand-500 text-brand-600 dark:text-brand-400'
-                  : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-              )}
-            >
-              {label}
-            </button>
-          ))}
+      <div>
+        <div role="tablist" onKeyDown={onKeyDown} className="flex overflow-x-auto border-b border-surface-200 dark:border-dark-surface-100">
+          {tabs.map(tab => {
+            const selected = tab.key === current.key
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                data-tab={tab.key}
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => onTabChange(tab.key)}
+                className={clsx(
+                  'shrink-0 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors border-b-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500',
+                  selected
+                    ? 'border-brand-500 text-brand-600 dark:text-brand-400'
+                    : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                )}
+              >
+                {tab.label}
+              </button>
+            )
+          })}
         </div>
-        {/* Active tab content */}
-        <div className="flex-1 min-h-0">
-          {children[activeIdx] || null}
-        </div>
+        <div key={current.key} role="tabpanel">{current.content}</div>
       </div>
     )
   }
 
-  if (container.containerType === 'ACCORDION') {
-    const toggleExpand = (idx: number) => {
-      setExpandedSet(prev => {
-        const next = new Set(prev)
-        if (next.has(idx)) next.delete(idx)
-        else next.add(idx)
-        return next
-      })
-    }
-
+  if (type === 'ACCORDION') {
+    const toggle = (key: number) => setExpanded(prev => {
+      const next = new Set(prev)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
     return (
       <div className="space-y-1">
-        {children.map((child, i) => (
-          <div key={i} className="card overflow-hidden">
-            <button
-              onClick={() => toggleExpand(i)}
-              className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium
-                text-slate-700 dark:text-slate-200 hover:bg-surface-50 dark:hover:bg-dark-surface-100"
-            >
-              {expandedSet.has(i)
-                ? <ChevronDown className="w-3.5 h-3.5" />
-                : <ChevronRight className="w-3.5 h-3.5" />}
-              {labels[i]}
-            </button>
-            {expandedSet.has(i) && (
-              <div className="px-3 pb-3">
-                {child}
-              </div>
-            )}
-          </div>
-        ))}
+        {tabs.map(tab => {
+          const open = expanded.has(tab.key)
+          const Icon = open ? ChevronDown : ChevronRight
+          return (
+            <div key={tab.key} className="rounded-lg border border-surface-200 dark:border-dark-surface-100">
+              <button
+                type="button"
+                onClick={() => toggle(tab.key)}
+                aria-expanded={open}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-start text-slate-700 dark:text-slate-200 hover:bg-surface-50 dark:hover:bg-dark-surface-100"
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                {tab.label}
+              </button>
+              {open && <div className="px-3 pb-3">{tab.content}</div>}
+            </div>
+          )
+        })}
       </div>
     )
   }
 
-  if (container.containerType === 'HORIZONTAL') {
+  if (type === 'HORIZONTAL') {
     return (
-      <div className={clsx(
-        'h-full flex gap-3',
-        container.autoDistribute && 'children-equal-width'
-      )} style={container.autoDistribute ? {} : undefined}>
-        {children.map((child, i) => (
-          <div key={i} className={container.autoDistribute ? 'flex-1 min-w-0' : ''}>
-            {child}
-          </div>
-        ))}
+      <div className="flex flex-col md:flex-row gap-3">
+        {tabs.map(tab => <div key={tab.key} className={clsx('min-w-0', autoDistribute && 'flex-1')}>{tab.content}</div>)}
       </div>
     )
   }
 
   // VERTICAL (default)
-  return (
-    <div className="space-y-3">
-      {children.map((child, i) => (
-        <div key={i}>{child}</div>
-      ))}
-    </div>
-  )
+  return <div className="space-y-3">{tabs.map(tab => <div key={tab.key}>{tab.content}</div>)}</div>
 }

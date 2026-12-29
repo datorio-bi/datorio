@@ -15,6 +15,7 @@ class InteractiveDashboardService(
     private val actionRepo: DashboardActionRepository,
     private val visibilityRepo: VisibilityRuleRepository,
     private val overlayRepo: DashboardOverlayRepository,
+    private val widgetRepo: ReportWidgetRepository,
     private val objectMapper: ObjectMapper
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
@@ -46,6 +47,7 @@ class InteractiveDashboardService(
         layer.opacity = req.opacity; layer.isVisible = req.isVisible; layer.sortOrder = req.sortOrder
         layer.seriesConfig = objectMapper.writeValueAsString(req.seriesConfig)
         layer.categoryField = req.categoryField; layer.valueField = req.valueField
+        layer.paramMapping = objectMapper.writeValueAsString(req.paramMapping)
         return toLayerResponse(layerRepo.save(layer))
     }
 
@@ -53,7 +55,7 @@ class InteractiveDashboardService(
         layerRepo.findByWidgetIdOrderBySortOrder(widgetId).map { toLayerResponse(it) }
 
     fun getLayersForWidgets(widgetIds: List<Long>): Map<Long, List<ChartLayerResponse>> =
-        widgetIds.associateWith { getLayersForWidget(it) }.filterValues { it.isNotEmpty() }
+        layerRepo.findByWidgetIdInOrderBySortOrder(widgetIds).groupBy({ it.widgetId }, { toLayerResponse(it) })
 
     @Transactional
     fun deleteLayer(id: Long) { layerRepo.deleteById(id) }
@@ -70,6 +72,7 @@ class InteractiveDashboardService(
             sourceWidgetId = req.sourceWidgetId, targetWidgetIds = req.targetWidgetIds,
             sourceField = req.sourceField, targetField = req.targetField,
             targetReportId = req.targetReportId, urlTemplate = req.urlTemplate,
+            isActive = req.isActive ?: true, sortOrder = req.sortOrder ?: 0,
             config = objectMapper.writeValueAsString(req.config)
         )
         return toActionResponse(actionRepo.save(action))
@@ -83,6 +86,8 @@ class InteractiveDashboardService(
         action.sourceField = req.sourceField; action.targetField = req.targetField
         action.targetReportId = req.targetReportId; action.urlTemplate = req.urlTemplate
         action.config = objectMapper.writeValueAsString(req.config)
+        req.isActive?.let { action.isActive = it }
+        req.sortOrder?.let { action.sortOrder = it }
         return toActionResponse(actionRepo.save(action))
     }
 
@@ -104,7 +109,7 @@ class InteractiveDashboardService(
         val rule = VisibilityRule(
             widgetId = req.widgetId, ruleType = req.ruleType,
             parameterName = req.parameterName, operator = req.operator,
-            expectedValue = req.expectedValue
+            expectedValue = req.expectedValue, isActive = req.isActive ?: true
         )
         return toRuleResponse(visibilityRepo.save(rule))
     }
@@ -114,6 +119,7 @@ class InteractiveDashboardService(
         val rule = visibilityRepo.findById(id).orElseThrow { IllegalArgumentException("Rule not found: $id") }
         rule.ruleType = req.ruleType; rule.parameterName = req.parameterName
         rule.operator = req.operator; rule.expectedValue = req.expectedValue
+        req.isActive?.let { rule.isActive = it }
         return toRuleResponse(visibilityRepo.save(rule))
     }
 
@@ -121,45 +127,61 @@ class InteractiveDashboardService(
         visibilityRepo.findByWidgetId(widgetId).map { toRuleResponse(it) }
 
     fun getRulesForWidgets(widgetIds: List<Long>): Map<Long, List<VisibilityRuleResponse>> =
-        widgetIds.associateWith { getRulesForWidget(it) }.filterValues { it.isNotEmpty() }
+        visibilityRepo.findByWidgetIdIn(widgetIds).groupBy({ it.widgetId }, { toRuleResponse(it) })
 
     @Transactional
     fun deleteVisibilityRule(id: Long) { visibilityRepo.deleteById(id) }
 
     /**
-     * Evaluate visibility of a widget given current parameters.
+     * Widgets of the report that the rules hide from these [roles]. The viewer page applies the rules on
+     * parameters by itself; with [parameters] given (an embedded report) they are applied here as well.
      */
-    fun evaluateVisibility(widgetId: Long, parameters: Map<String, Any?>): Boolean {
-        val rules = visibilityRepo.findByWidgetIdAndIsActiveTrue(widgetId)
-        if (rules.isEmpty()) return true // No rules = always visible
+    fun hiddenWidgets(reportId: Long, roles: Set<String>, parameters: Map<String, Any?>? = null): Set<Long> =
+        visibilityRepo.findActiveByReport(reportId)
+            .filterNot { rulePasses(it, roles, parameters) }
+            .map { it.widgetId }.toSet()
 
-        // All rules must pass (AND logic)
-        return rules.all { rule ->
-            when (rule.ruleType) {
-                "PARAMETER" -> evaluateParameterRule(rule, parameters)
-                "ALWAYS_HIDDEN" -> false
-                "ROLE" -> true // TODO: check user roles
-                else -> true
+    /** Widgets shown only after a click on another one (DRILL_REPLACE actions). */
+    fun drillTargets(reportId: Long): Set<Long> =
+        actionRepo.findByReportIdAndIsActiveTrueOrderBySortOrder(reportId)
+            .filter { it.actionType == "DRILL_REPLACE" }
+            .flatMap { split(it.targetWidgetIds).mapNotNull(String::toLongOrNull) }.toSet()
+
+    // The same rules as visibilityRulesPass in utils/visibilityRules.ts
+    internal fun rulePasses(rule: VisibilityRule, roles: Set<String>, parameters: Map<String, Any?>?): Boolean =
+        when (rule.ruleType) {
+            "ALWAYS_HIDDEN" -> false
+            "ROLE" -> {
+                val allowed = split(rule.expectedValue).filter { it.isNotEmpty() }
+                allowed.isEmpty() || allowed.any { it in roles }
             }
+            "PARAMETER" -> parameters == null || parameterRulePasses(rule, parameters)
+            else -> true
         }
-    }
 
-    private fun evaluateParameterRule(rule: VisibilityRule, params: Map<String, Any?>): Boolean {
-        val paramValue = params[rule.parameterName]?.toString()
-        val expected = rule.expectedValue
-
+    private fun parameterRulePasses(rule: VisibilityRule, params: Map<String, Any?>): Boolean {
+        val value = params[rule.parameterName]?.toString() ?: ""
+        val expected = rule.expectedValue ?: ""
         return when (rule.operator) {
-            "EQ" -> paramValue == expected
-            "NEQ" -> paramValue != expected
-            "GT" -> (paramValue?.toDoubleOrNull() ?: 0.0) > (expected?.toDoubleOrNull() ?: 0.0)
-            "LT" -> (paramValue?.toDoubleOrNull() ?: 0.0) < (expected?.toDoubleOrNull() ?: 0.0)
-            "IN" -> expected?.split(",")?.map { it.trim() }?.contains(paramValue) ?: false
-            "NOT_IN" -> !(expected?.split(",")?.map { it.trim() }?.contains(paramValue) ?: true)
-            "IS_SET" -> paramValue != null && paramValue.isNotBlank()
-            "IS_NOT_SET" -> paramValue == null || paramValue.isBlank()
+            "EQ" -> value == expected
+            "NEQ" -> value != expected
+            "GT" -> compare(value, expected)?.let { it > 0 } ?: false
+            "LT" -> compare(value, expected)?.let { it < 0 } ?: false
+            "IN" -> value in split(expected)
+            "NOT_IN" -> value !in split(expected)
+            "IS_SET" -> value.isNotBlank()
+            "IS_NOT_SET" -> value.isBlank()
             else -> true
         }
     }
+
+    // An empty text is 0, as Number('') in the browser
+    private fun compare(value: String, expected: String): Int? {
+        fun number(text: String) = if (text.isBlank()) 0.0 else text.trim().toDoubleOrNull()
+        return (number(value) ?: return null).compareTo(number(expected) ?: return null)
+    }
+
+    private fun split(text: String?): List<String> = (text ?: "").split(",").map { it.trim() }
 
     // ════════════════════════════════════════════
     //  Dashboard Overlays
@@ -202,7 +224,9 @@ class InteractiveDashboardService(
     //  Full interactive metadata for a report
     // ════════════════════════════════════════════
 
-    fun getInteractiveMeta(reportId: Long, widgetIds: List<Long>): InteractiveReportMeta {
+    fun getInteractiveMeta(reportId: Long, requestedIds: List<Long>): InteractiveReportMeta {
+        // Only widgets of this report, whose access was checked
+        val widgetIds = widgetRepo.findIdsByReport(reportId).filter { requestedIds.isEmpty() || it in requestedIds }
         return InteractiveReportMeta(
             actions = getActiveActionsForReport(reportId),
             visibilityRules = getRulesForWidgets(widgetIds),

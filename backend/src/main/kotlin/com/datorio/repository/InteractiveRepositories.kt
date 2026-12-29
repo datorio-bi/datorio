@@ -2,9 +2,11 @@ package com.datorio.repository
 
 import com.datorio.model.*
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Query
 
 interface ChartLayerRepository : JpaRepository<ChartLayer, Long> {
     fun findByWidgetIdOrderBySortOrder(widgetId: Long): List<ChartLayer>
+    fun findByWidgetIdInOrderBySortOrder(widgetIds: Collection<Long>): List<ChartLayer>
     fun deleteByWidgetId(widgetId: Long)
 }
 
@@ -15,7 +17,11 @@ interface DashboardActionRepository : JpaRepository<DashboardAction, Long> {
 }
 
 interface VisibilityRuleRepository : JpaRepository<VisibilityRule, Long> {
-    fun findByWidgetIdAndIsActiveTrue(widgetId: Long): List<VisibilityRule>
+    fun findByWidgetIdIn(widgetIds: Collection<Long>): List<VisibilityRule>
+
+    @Query("SELECT v FROM VisibilityRule v WHERE v.isActive = true AND v.widgetId IN (SELECT w.id FROM ReportWidget w WHERE w.report.id = :reportId)")
+    fun findActiveByReport(reportId: Long): List<VisibilityRule>
+
     fun findByWidgetId(widgetId: Long): List<VisibilityRule>
     fun deleteByWidgetId(widgetId: Long)
 }

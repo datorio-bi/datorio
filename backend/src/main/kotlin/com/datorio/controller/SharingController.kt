@@ -17,6 +17,12 @@ class SharingController(
     private val userRepository: UserRepository
 ) {
 
+    /** Users and roles for the share dialog: editors may share but not manage users */
+    @GetMapping("/candidates")
+    @PreAuthorize("hasAuthority('REPORT_SHARE')")
+    fun candidates(): ResponseEntity<ShareCandidates> =
+        ResponseEntity.ok(objectPermissionService.getShareCandidates())
+
     /** List all shares for an object */
     @GetMapping("/{objectType}/{objectId}")
     @PreAuthorize("hasAuthority('REPORT_SHARE')")

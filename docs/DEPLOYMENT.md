@@ -382,7 +382,9 @@ if result["status"] == "error":
 | `SMTP_USERNAME` | SMTP user | empty |
 | `SMTP_PASSWORD` | SMTP password | empty |
 | `EMAIL_FROM` | Sender address of report emails | `noreply@datorio.local` |
-| `SMTP_USE_TLS` | Use STARTTLS | `true` |
+| `SMTP_USE_TLS` | Use STARTTLS (port 465 always uses SSL) | `true` |
+| `EMAIL_MAX_SIZE_MB` | Size limit of the attachments of one message; a larger export is zipped and split into several messages | `20` |
+| `SCHEDULE_TIME_ZONE` | Time zone of the report schedules, e.g. `Europe/Berlin` | `UTC` |
 | `EMBED_BASE_URL` | Public address put in front of embed links, e.g. `https://bi.example.com`; empty gives links relative to the current site | empty |
 | `AIRFLOW_API_URL` | Airflow 3 API server for the Start a job buttons; empty disables the buttons | empty |
 | `AIRFLOW_API_USER`, `AIRFLOW_API_PASSWORD` | Airflow service account | empty |
@@ -391,10 +393,12 @@ if result["status"] == "error":
 | `DATASOURCE_ENCRYPTION_KEY` | Key for the data source passwords stored in the metadata database; `JWT_SECRET` when empty. Changing it means entering the passwords again | empty |
 | `REGISTRATION_ENABLED` | `true` lets anyone create a VIEWER account through `POST /api/auth/register` | `false` |
 | `QUERY_TIMEOUT_SECONDS` | A widget or console query running longer is cancelled | `120` |
+| `QUERY_CACHE_ENABLED` | Keeps the results of widget queries in memory: a report may then show data up to the TTL old, the Refresh button always reads the source | `false` |
+| `QUERY_CACHE_TTL_SECONDS` | How long a cached result is used | `300` |
 | `LOG_LEVEL` | Log level of the application (`LOG_LEVEL_SQL` for the SQL of the metadata database) | `INFO` |
 | `SERVER_PORT` | Port of the Java process inside the container (nginx proxies 8080 to it) | `8080`, `8081` in the image |
 
-Times: report schedules (five-field cron, for example `0 9 * * 1-5`) and the timestamps of job runs are in UTC.
+Times: report schedules (five-field cron, for example `0 9 * * 1-5`) are in the zone of `SCHEDULE_TIME_ZONE`, the timestamps of job runs are in UTC.
 
 A variable takes effect only when it reaches the `datorio` container: add the ones you set to the
-`environment` section of the service in your compose file (the bundled `docker-compose.yml` passes the Airflow, email, embed and export variables from `.env`).
+`environment` section of the service in your compose file (the bundled `docker-compose.yml` passes the variables of this table from `.env`).

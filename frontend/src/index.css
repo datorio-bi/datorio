@@ -67,6 +67,16 @@
   option {
     padding: 0 2px 1px;
   }
+  /* Code reads from left to right in every interface language */
+  :is(pre, code),
+  :is(span, input, textarea).font-mono {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+  /* "Back", "forward" and a closed branch point the other way in a right-to-left interface */
+  [dir='rtl'] :is(.lucide-arrow-left, .lucide-arrow-right, .lucide-chevron-left, .lucide-chevron-right) {
+    rotate: 180deg;
+  }
 
   body {
     @apply antialiased;

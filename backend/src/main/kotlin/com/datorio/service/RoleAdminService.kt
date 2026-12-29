@@ -41,16 +41,15 @@ class RoleAdminService(
 
     @Transactional
     fun createRole(request: RoleCreateRequest, adminUsername: String): RoleDetailResponse {
-        require(roleRepository.findByName(request.name).isEmpty) {
-            "Role '${request.name}' already exists"
-        }
+        val name = normalize(request.name)
+        require(roleRepository.findByName(name).isEmpty) { "Role '$name' already exists" }
 
         val permissions = if (request.permissionIds.isNotEmpty()) {
             permissionRepository.findAllById(request.permissionIds).toMutableSet()
         } else mutableSetOf()
 
         val role = Role(
-            name = request.name.uppercase().replace(" ", "_"),
+            name = name,
             description = request.description
         )
         role.permissions.addAll(permissions)
@@ -70,7 +69,7 @@ class RoleAdminService(
         val changes = mutableMapOf<String, Any?>()
 
         request.name?.let {
-            val newName = it.uppercase().replace(" ", "_")
+            val newName = normalize(it)
             if (newName != role.name) {
                 require(roleRepository.findByName(newName).isEmpty) {
                     "Role '$newName' already exists"
@@ -103,11 +102,17 @@ class RoleAdminService(
         val role = getEntity(id)
         require(!role.isSystem) { "Cannot delete system role '${role.name}'" }
 
+        val users = userRepository.countByRolesId(id)
+        require(users == 0L) { "Role '${role.name}' is still given to $users user(s)" }
+
         auditService.log(adminUsername, "ROLE_DELETE", "ROLE", id,
             mapOf("name" to role.name))
 
         roleRepository.delete(role)
     }
+
+    private fun normalize(name: String): String =
+        name.trim().uppercase().replace(Regex("\\s+"), "_").also { require(it.isNotEmpty()) { "Role name is required" } }
 
     private fun getEntity(id: Long): Role {
         return roleRepository.findById(id)

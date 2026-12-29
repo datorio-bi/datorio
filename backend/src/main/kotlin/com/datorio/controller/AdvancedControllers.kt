@@ -15,7 +15,8 @@ import org.springframework.web.bind.annotation.*
 @RestController
 @RequestMapping("/calculated-fields")
 class CalculatedFieldController(
-    private val calcService: CalculatedFieldService
+    private val calcService: CalculatedFieldService,
+    private val reportAccess: ReportAccess
 ) {
 
     @PostMapping
@@ -26,12 +27,15 @@ class CalculatedFieldController(
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun getById(@PathVariable id: Long): CalcFieldResponse = calcService.getById(id)
+    fun getById(@PathVariable id: Long, auth: Authentication): CalcFieldResponse =
+        calcService.getById(id).also { reportAccess.requireOpen(it.reportId, auth) }
 
     @GetMapping("/report/{reportId}")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun listForReport(@PathVariable reportId: Long): List<CalcFieldResponse> =
-        calcService.listForReport(reportId)
+    fun listForReport(@PathVariable reportId: Long, auth: Authentication): List<CalcFieldResponse> {
+        reportAccess.requireOpen(reportId, auth)
+        return calcService.listForReport(reportId)
+    }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
@@ -53,27 +57,36 @@ class CalculatedFieldController(
 @RestController
 @RequestMapping("/alerts")
 class DataAlertController(
-    private val alertService: DataAlertService
+    private val alertService: DataAlertService,
+    private val reportAccess: ReportAccess
 ) {
 
     @PostMapping
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
-    fun create(@RequestBody request: AlertCreateRequest): ResponseEntity<AlertResponse> {
-        return ResponseEntity.status(HttpStatus.CREATED).body(alertService.create(request))
+    fun create(@RequestBody request: AlertCreateRequest, auth: Authentication): ResponseEntity<AlertResponse> {
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(alertService.create(request, reportAccess.userId(auth).takeIf { it > 0 }))
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun getById(@PathVariable id: Long): AlertResponse = alertService.getById(id)
+    fun getById(@PathVariable id: Long, auth: Authentication): AlertResponse = openAlert(id, auth)
 
     @GetMapping("/report/{reportId}")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun listForReport(@PathVariable reportId: Long): List<AlertResponse> =
-        alertService.listForReport(reportId)
+    fun listForReport(@PathVariable reportId: Long, auth: Authentication): List<AlertResponse> {
+        reportAccess.requireOpen(reportId, auth)
+        return alertService.listForReport(reportId)
+    }
+
+    /** All alerts, paused included, of the reports the user may open. */
+    @GetMapping
+    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    fun listAll(auth: Authentication): List<AlertResponse> = openOnly(alertService.listAll(), auth)
 
     @GetMapping("/active")
     @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun listActive(): List<AlertResponse> = alertService.listActive()
+    fun listActive(auth: Authentication): List<AlertResponse> = openOnly(alertService.listActive(), auth)
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('REPORT_EDIT')")
@@ -88,7 +101,7 @@ class DataAlertController(
     }
 
     @PostMapping("/{id}/check")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
+    @PreAuthorize("hasAuthority('REPORT_EDIT')")
     fun checkAlert(@PathVariable id: Long): AlertCheckResult = alertService.checkAlert(id)
 
     @PostMapping("/check-all")
@@ -100,8 +113,20 @@ class DataAlertController(
     fun getEvents(
         @PathVariable id: Long,
         @RequestParam(defaultValue = "0") page: Int,
-        @RequestParam(defaultValue = "20") size: Int
-    ): List<AlertEventResponse> = alertService.getEvents(id, page, size)
+        @RequestParam(defaultValue = "20") size: Int,
+        auth: Authentication
+    ): List<AlertEventResponse> {
+        openAlert(id, auth)
+        return alertService.getEvents(id, page, size.coerceIn(1, 200))
+    }
+
+    private fun openAlert(id: Long, auth: Authentication): AlertResponse =
+        alertService.getById(id).also { reportAccess.requireOpen(it.reportId, auth) }
+
+    private fun openOnly(alerts: List<AlertResponse>, auth: Authentication): List<AlertResponse> {
+        val open = alerts.map { it.reportId }.distinct().filter { reportAccess.canOpen(it, auth) }.toSet()
+        return alerts.filter { it.reportId in open }
+    }
 }
 
 // ═══════════════════════════════════════════════
@@ -110,55 +135,45 @@ class DataAlertController(
 
 @RestController
 @RequestMapping("/bookmarks")
+@PreAuthorize("hasAuthority('REPORT_VIEW')")
 class BookmarkController(
-    private val bookmarkService: BookmarkService
+    private val bookmarkService: BookmarkService,
+    private val reportAccess: ReportAccess
 ) {
 
     @PostMapping
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun create(
-        @RequestBody request: BookmarkCreateRequest,
-        auth: Authentication
-    ): ResponseEntity<BookmarkResponse> {
-        val userId = getUserId(auth)
-        return ResponseEntity.status(HttpStatus.CREATED).body(bookmarkService.create(request, userId))
+    fun create(@RequestBody request: BookmarkCreateRequest, auth: Authentication): ResponseEntity<BookmarkResponse> {
+        reportAccess.requireOpen(request.reportId, auth)
+        return ResponseEntity.status(HttpStatus.CREATED).body(bookmarkService.create(request, owner(auth)))
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun getById(@PathVariable id: Long): BookmarkResponse = bookmarkService.getById(id)
+    fun getById(@PathVariable id: Long, auth: Authentication): BookmarkResponse =
+        bookmarkService.getById(id, owner(auth)).also { reportAccess.requireOpen(it.reportId, auth) }
 
     @GetMapping("/report/{reportId}")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun listForReport(@PathVariable reportId: Long, auth: Authentication): List<BookmarkResponse> =
-        bookmarkService.listForReport(reportId, getUserId(auth))
+    fun listForReport(@PathVariable reportId: Long, auth: Authentication): List<BookmarkResponse> {
+        reportAccess.requireOpen(reportId, auth)
+        return bookmarkService.listForReport(reportId, owner(auth))
+    }
 
     @GetMapping("/report/{reportId}/default")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun getDefault(@PathVariable reportId: Long): ResponseEntity<BookmarkResponse> {
-        val bookmark = bookmarkService.getDefaultBookmark(reportId)
-        return if (bookmark != null) ResponseEntity.ok(bookmark)
-        else ResponseEntity.noContent().build()
+    fun getDefault(@PathVariable reportId: Long, auth: Authentication): ResponseEntity<BookmarkResponse> {
+        reportAccess.requireOpen(reportId, auth)
+        return bookmarkService.getDefaultBookmark(reportId, owner(auth))?.let { ResponseEntity.ok(it) }
+            ?: ResponseEntity.noContent().build()
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun update(@PathVariable id: Long, @RequestBody request: BookmarkUpdateRequest): BookmarkResponse =
-        bookmarkService.update(id, request)
+    fun update(@PathVariable id: Long, @RequestBody request: BookmarkUpdateRequest, auth: Authentication): BookmarkResponse =
+        bookmarkService.update(id, request, owner(auth))
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun delete(@PathVariable id: Long): ResponseEntity<Void> {
-        bookmarkService.delete(id)
+    fun delete(@PathVariable id: Long, auth: Authentication): ResponseEntity<Void> {
+        bookmarkService.delete(id, owner(auth))
         return ResponseEntity.noContent().build()
     }
 
-    private fun getUserId(auth: Authentication): Long {
-        return try {
-            val principal = auth.principal
-            if (principal is org.springframework.security.core.userdetails.UserDetails) {
-                principal.username.hashCode().toLong()
-            } else { 0L }
-        } catch (_: Exception) { 0L }
-    }
+    private fun owner(auth: Authentication) =
+        BookmarkService.Owner(reportAccess.userId(auth), auth.name, reportAccess.canOpenAll(auth))
 }

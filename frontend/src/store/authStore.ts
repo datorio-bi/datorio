@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { authApi } from '@/api/auth'
+import { SESSION_EXPIRED } from '@/api/client'
 import i18n from '@/i18n'
 import type { LoginRequest, User } from '@/types'
 
@@ -60,7 +61,13 @@ export const useAuthStore = create<AuthState>((set) => ({
         localStorage.setItem('language', user.language)
       }
       set({ user, isAuthenticated: true, isLoading: false })
-    } catch {
+    } catch (e) {
+      const status = (e as { response?: { status?: number } })?.response?.status
+      if (e !== SESSION_EXPIRED && status !== 401) {
+        // No answer or a server error says nothing about the session: keep it
+        set({ isAuthenticated: true, isLoading: false })
+        return
+      }
       localStorage.removeItem('accessToken')
       localStorage.removeItem('refreshToken')
       set({ user: null, isAuthenticated: false, isLoading: false })

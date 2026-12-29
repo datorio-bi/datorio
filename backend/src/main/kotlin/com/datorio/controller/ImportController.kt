@@ -132,6 +132,8 @@ class ImportController(
 
     @GetMapping("/logs/{id}/errors")
     @PreAuthorize("hasAnyAuthority('IMPORT_MANAGE', 'IMPORT_UPLOAD')")
-    fun getErrors(@PathVariable id: Long): ResponseEntity<List<ImportErrorDetail>> =
-        ResponseEntity.ok(importService.getErrors(id))
+    fun getErrors(@PathVariable id: Long, @AuthenticationPrincipal user: UserDetails): ResponseEntity<List<ImportErrorDetail>> {
+        val showAll = user.authorities.any { it.authority == "IMPORT_MANAGE" }
+        return ResponseEntity.ok(importService.getErrors(id, user.username.takeUnless { showAll }))
+    }
 }

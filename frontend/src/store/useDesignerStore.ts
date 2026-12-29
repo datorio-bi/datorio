@@ -1,452 +1,313 @@
 import { create } from 'zustand'
 import i18n from 'i18next'
 import type { ChartLayerItem } from '@/types'
-import { parseJson } from '@/utils/safeJson'
+import {
+  COLS, EMPTY_DOC, WIDGET_DEFAULTS, moveToTab, newId, newLayerId, nextRow, placeOf,
+  type DesignerContainer, type DesignerDoc, type DesignerParameter, type DesignerWidget, type FilterPanel, type Position, type WidgetType,
+} from '@/components/designer/model'
+import { linkNewFilters, renameFilter, useQueryTexts } from '@/components/designer/usedFilters'
 
-export interface DesignerWidget {
-  id: string                // temp client ID (negative or uuid)
-  serverId?: number         // server ID after save
-  widgetType: 'CHART' | 'TABLE' | 'KPI' | 'TEXT' | 'FILTER' | 'IMAGE' | 'BUTTON' | 'WEBPAGE' | 'SPACER' | 'DIVIDER'
-  title: string
-  // HTML body for TEXT widgets (and any future long-form widget). Lives in
-  // its own backend column, not in chartConfig or title - title is the
-  // display name, chartConfig is for chart-style settings.
-  body: string
-  queryId: number | null
-  datasourceId: number | null
-  rawSql: string
-  chartConfig: Record<string, unknown>
-  position: { x: number; y: number; w: number; h: number }
-  style: Record<string, unknown>
-  paramMapping: Record<string, string>
-  isVisible: boolean
-  sortOrder: number
-}
+export type { DesignerWidget } from '@/components/designer/model'
 
-interface DesignerState {
-  // Report metadata
+interface ReportMeta {
   reportId: number | null
+  reportSlug: string | null
+  reportStatus: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'
   reportName: string
   reportDescription: string
-  reportStatus: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'
+  /** Layout settings of the report other than the filter panel, kept as they are */
+  layout: Record<string, unknown>
+}
 
-  // Widgets
-  widgets: DesignerWidget[]
+/** Ids given by the server while the report was being saved */
+export interface SavedIds {
+  widgets: Map<string, number>
+  containers: Map<string, number>
+  layers: Map<number, number>
+}
+
+interface DesignerState extends ReportMeta, DesignerDoc {
   selectedWidgetId: string | null
-
-  // Parameters
-  parameters: Array<{
-    id?: number; name: string; label: string
-    paramType: string; defaultValue: string
-    isRequired: boolean; sortOrder: number
-    // Settings as the JSON string the server keeps, e.g. the filter group
-    config: string
-  }>
-
-  // Undo/redo
-  history: DesignerWidget[][]
-  historyIndex: number
-
-  // Mode
+  /** Tab shown on the canvas by container */
+  activeTabs: Record<string, number>
   previewMode: boolean
   dirty: boolean
 
-  // Chart layers (loaded on demand in designer, keyed by widget.id)
-  widgetLayers: Record<string, ChartLayerItem[]>
-  setWidgetLayers: (widgetId: string, layers: ChartLayerItem[]) => void
-  updateWidgetLayer: (widgetId: string, layerId: number, patch: Partial<ChartLayerItem>) => void
-  addWidgetLayer: (widgetId: string, layer: ChartLayerItem) => void
-  removeWidgetLayer: (widgetId: string, layerId: number) => void
+  past: DesignerDoc[]
+  future: DesignerDoc[]
+  /** The last edit: the next one of the same kind within a second joins its undo step */
+  lastStep: { name: string; at: number } | null
+  saved: { doc: DesignerDoc; name: string; description: string }
 
-  // Actions
-  setReportMeta: (name: string, description: string) => void
-  loadReport: (data: {
-    id: number; name: string; description: string; status: string
-    widgets: Array<Record<string, unknown>>
-    parameters: Array<Record<string, unknown>>
-  }) => void
+  load: (meta: ReportMeta, doc: DesignerDoc) => void
+  /** Forgets the report when the designer is left, or starts a new one */
+  reset: (reportName?: string) => void
+  /** `sent` is the state that was written, edits made meanwhile stay unsaved; without it only the ids are kept */
+  applySaved: (ids: SavedIds, sent?: { doc: DesignerDoc; name: string; description: string }) => void
+  setReportMeta: (meta: { reportName?: string; reportDescription?: string }) => void
+  setReportStatus: (status: ReportMeta['reportStatus']) => void
 
-  addWidget: (type: DesignerWidget['widgetType'], containerWidgetIds?: Set<string>) => void
-  updateWidget: (id: string, updates: Partial<DesignerWidget>) => void
-  removeWidget: (id: string) => void
-  duplicateWidget: (id: string) => void
-  // Insert a widget returned by the backend duplicate endpoint (already saved,
-  // with its server-side elements copied). Returns the new client id.
-  addServerWidget: (w: Record<string, unknown>) => string
-  selectWidget: (id: string | null) => void
-  reorderWidget: (id: string, newOrder: number) => void
-  moveWidget: (id: string, position: { x: number; y: number; w: number; h: number }) => void
-
-  setParameters: (params: DesignerState['parameters']) => void
-
+  /** Every change of the report goes through here */
+  edit: (change: (doc: DesignerDoc) => Partial<DesignerDoc>, step?: string) => void
   undo: () => void
   redo: () => void
-  canUndo: () => boolean
-  canRedo: () => boolean
 
+  addWidget: (type: WidgetType, place?: { position?: { x: number; y: number }; tab?: { clientId: string; tab: number } | null }) => void
+  updateWidget: (id: string, updates: Partial<DesignerWidget>) => void
+  /** Changes settings of the widget; undefined removes a setting */
+  setConfig: (id: string, patch: Record<string, unknown>) => void
+  moveWidget: (id: string, position: Position) => void
+  removeWidget: (id: string) => void
+  duplicateWidget: (id: string) => void
+  placeWidget: (id: string, target: { clientId: string; tab: number } | null) => void
+
+  setLayers: (widgetId: string, layers: ChartLayerItem[]) => void
+  updateLayer: (widgetId: string, layerId: number, patch: Partial<ChartLayerItem>) => void
+
+  setContainers: (containers: DesignerContainer[], step?: string) => void
+  setParameters: (parameters: DesignerParameter[], step?: string) => void
+  /** The queries keep the old name and take the value of the renamed filter */
+  renameParameter: (key: string, name: string) => void
+  updateParameter: (key: string, patch: Partial<DesignerParameter>) => void
+  setFilterPanel: (patch: Partial<FilterPanel>) => void
+
+  selectWidget: (id: string | null) => void
+  showTab: (clientId: string, tab: number) => void
   togglePreview: () => void
-  setDirty: (dirty: boolean) => void
-  reset: () => void
 }
 
-let nextId = 1
-const genId = () => `w_${nextId++}`
+const HISTORY_LIMIT = 100
+const JOIN_MS = 1000
 
-// Grid is 24 columns wide (see COLS in DesignerCanvas); these widths are in
-// grid columns, so a full-width widget is w: 24, half-width w: 12.
-const WIDGET_DEFAULTS: Record<string, Partial<DesignerWidget>> = {
-  CHART:   { position: { x: 0, y: 0, w: 12, h: 4 }, chartConfig: { type: 'bar' } },
-  TABLE:   { position: { x: 0, y: 0, w: 24, h: 4 }, chartConfig: {} },
-  KPI:     { position: { x: 0, y: 0, w: 6, h: 2 }, chartConfig: { format: 'number' } },
-  TEXT:    { position: { x: 0, y: 0, w: 12, h: 2 }, chartConfig: {} },
-  FILTER:  { position: { x: 0, y: 0, w: 6, h: 1 }, chartConfig: {} },
-  IMAGE:   { position: { x: 0, y: 0, w: 8, h: 3 }, chartConfig: {} },
-  BUTTON:  { position: { x: 0, y: 0, w: 4, h: 1 }, chartConfig: { buttonType: 'SHOW_HIDE', label: '', size: 'small' } },
-  WEBPAGE: { position: { x: 0, y: 0, w: 24, h: 6 }, chartConfig: {} },
-  SPACER:  { position: { x: 0, y: 0, w: 24, h: 1 }, chartConfig: {} },
-  DIVIDER: { position: { x: 0, y: 0, w: 24, h: 1 }, chartConfig: {} },
+const DOC_KEYS = ['widgets', 'widgetLayers', 'containers', 'parameters', 'filterPanel'] as const
+
+export const docOf = (s: DesignerDoc): DesignerDoc => ({
+  widgets: s.widgets, widgetLayers: s.widgetLayers, containers: s.containers, parameters: s.parameters, filterPanel: s.filterPanel,
+})
+const sameDoc = (a: DesignerDoc, b: DesignerDoc) => DOC_KEYS.every(key => a[key] === b[key])
+const isDirty = (s: DesignerDoc & Pick<DesignerState, 'reportName' | 'reportDescription' | 'saved'>) =>
+  !sameDoc(s, s.saved.doc) || s.reportName !== s.saved.name || s.reportDescription !== s.saved.description
+
+const EMPTY_META: ReportMeta = {
+  reportId: null, reportSlug: null, reportStatus: 'DRAFT', reportName: '', reportDescription: '', layout: {},
 }
 
-const pushHistory = (state: DesignerState): Partial<DesignerState> => {
-  const newHistory = state.history.slice(0, state.historyIndex + 1)
-  newHistory.push(JSON.parse(JSON.stringify(state.widgets)))
-  return {
-    history: newHistory,
-    historyIndex: newHistory.length - 1,
-    dirty: true,
+/** Name of an undo step: the widget and the settings that changed */
+function stepName(widget: DesignerWidget | undefined, updates: Partial<DesignerWidget>): string {
+  const keys = Object.keys(updates).filter(k => k !== 'chartConfig')
+  if (updates.chartConfig) {
+    const before = widget?.chartConfig ?? {}
+    const names = new Set([...Object.keys(before), ...Object.keys(updates.chartConfig)])
+    keys.push(...[...names].filter(k => before[k] !== updates.chartConfig![k]).map(k => `config.${k}`))
   }
+  return `widget:${widget?.id}:${keys.sort().join(',')}`
 }
 
-const findNextY = (widgets: DesignerWidget[]): number => {
-  if (widgets.length === 0) return 0
-  const maxHByY = new Map<number, number>()
-  for (const w of widgets) {
-    const existing = maxHByY.get(w.position.y) || 0
-    maxHByY.set(w.position.y, Math.max(existing, w.position.h))
+/** The same documents with the server ids; a document reached twice stays one object, so "unsaved" is still seen by reference */
+function withIds({ widgets, containers, layers }: SavedIds) {
+  const once = <T extends object>(change: (value: T) => T) => {
+    const seen = new Map<T, T>()
+    return (value: T) => {
+      if (!seen.has(value)) seen.set(value, change(value))
+      return seen.get(value)!
+    }
   }
-  let maxEnd = 0
-  for (const [y, h] of maxHByY) {
-    maxEnd = Math.max(maxEnd, y + h)
-  }
-  return maxEnd
+  const ofWidgets = once((list: DesignerWidget[]) => widgets.size === 0 ? list : list.map(w => {
+    const serverId = widgets.get(w.id)
+    return serverId === undefined || serverId === w.serverId ? w : { ...w, serverId, copyOf: undefined }
+  }))
+  const ofContainers = once((list: DesignerContainer[]) => containers.size === 0 ? list : list.map(c => {
+    const serverId = containers.get(c.clientId)
+    return serverId === undefined || serverId === c.serverId ? c : { ...c, serverId }
+  }))
+  const ofLayers = once((map: Record<string, ChartLayerItem[]>) => layers.size === 0 ? map : Object.fromEntries(
+    Object.entries(map).map(([id, list]) => [id, list.map(l => layers.has(l.id) ? { ...l, id: layers.get(l.id)! } : l)])))
+  return (doc: DesignerDoc): DesignerDoc => ({
+    ...doc, widgets: ofWidgets(doc.widgets), containers: ofContainers(doc.containers), widgetLayers: ofLayers(doc.widgetLayers),
+  })
 }
 
 export const useDesignerStore = create<DesignerState>((set, get) => ({
-  reportId: null,
-  reportName: '',
-  reportDescription: '',
-  reportStatus: 'DRAFT',
-  widgets: [],
+  ...EMPTY_META,
+  ...EMPTY_DOC,
   selectedWidgetId: null,
-  parameters: [],
-  history: [[]],
-  historyIndex: 0,
+  activeTabs: {},
   previewMode: false,
   dirty: false,
-  widgetLayers: {},
+  past: [],
+  future: [],
+  lastStep: null,
+  saved: { doc: EMPTY_DOC, name: '', description: '' },
 
-  setWidgetLayers: (widgetId, layers) =>
-    set(s => ({ widgetLayers: { ...s.widgetLayers, [widgetId]: layers } })),
+  load: (meta, doc) => set({
+    ...meta, ...doc,
+    selectedWidgetId: null, activeTabs: {}, previewMode: false, dirty: false, past: [], future: [], lastStep: null,
+    saved: { doc, name: meta.reportName, description: meta.reportDescription },
+  }),
 
-  updateWidgetLayer: (widgetId, layerId, patch) =>
-    set(s => ({
-      widgetLayers: {
-        ...s.widgetLayers,
-        [widgetId]: (s.widgetLayers[widgetId] || []).map(l =>
-          l.id === layerId ? { ...l, ...patch } : l
-        ),
-      },
-    })),
+  reset: (reportName = '') => get().load({ ...EMPTY_META, reportName }, EMPTY_DOC),
 
-  addWidgetLayer: (widgetId, layer) =>
-    set(s => ({
-      widgetLayers: { ...s.widgetLayers, [widgetId]: [...(s.widgetLayers[widgetId] || []), layer] },
-      dirty: true,
-    })),
+  applySaved: (ids, sent) => set(s => {
+    const patch = withIds(ids)
+    const next = {
+      ...patch(docOf(s)),
+      past: s.past.map(patch),
+      future: s.future.map(patch),
+      saved: sent ? { ...sent, doc: patch(sent.doc) } : { ...s.saved, doc: patch(s.saved.doc) },
+    }
+    return { ...next, dirty: isDirty({ ...s, ...next }) }
+  }),
 
-  removeWidgetLayer: (widgetId, layerId) =>
-    set(s => ({
-      widgetLayers: { ...s.widgetLayers, [widgetId]: (s.widgetLayers[widgetId] || []).filter(l => l.id !== layerId) },
-      dirty: true,
-    })),
+  setReportMeta: meta => set(s => ({ ...meta, dirty: isDirty({ ...s, ...meta }) })),
+  setReportStatus: reportStatus => set({ reportStatus }),
 
-  setReportMeta: (name, description) =>
-    set({ reportName: name, reportDescription: description, dirty: true }),
+  edit: (change, step) => set(s => {
+    const before = docOf(s)
+    const doc = linkNewFilters({ ...before, ...change(before) }, before, useQueryTexts.getState().texts)
+    if (sameDoc(doc, before)) return {}
+    const now = Date.now()
+    const join = step !== undefined && s.lastStep?.name === step && now - s.lastStep.at < JOIN_MS && s.past.length > 0
+    return {
+      ...doc,
+      past: join ? s.past : [...s.past.slice(1 - HISTORY_LIMIT), before],
+      future: [],
+      lastStep: step === undefined ? null : { name: step, at: now },
+      dirty: isDirty({ ...s, ...doc }),
+    }
+  }),
 
-  loadReport: (data) => {
-    const widgets: DesignerWidget[] = (data.widgets || []).map((w: Record<string, unknown>, i: number) => {
-      // A broken JSON in one widget must not keep the designer from opening the report
-      const pos = parseJson(w.position, {}) as Record<string, number>
-      const chart = parseJson(w.chartConfig, {}) as Record<string, unknown>
-      const style = parseJson(w.style, {}) as Record<string, unknown>
-      const pm = parseJson(w.paramMapping, {}) as Record<string, string>
+  undo: () => set(s => {
+    const doc = s.past[s.past.length - 1]
+    if (!doc) return {}
+    return {
+      ...doc, past: s.past.slice(0, -1), future: [docOf(s), ...s.future], lastStep: null, dirty: isDirty({ ...s, ...doc }),
+      selectedWidgetId: doc.widgets.some(w => w.id === s.selectedWidgetId) ? s.selectedWidgetId : null,
+    }
+  }),
 
-      // Legacy chart-type aliases. The bar/area variants used to be modelled
-      // as separate chart types (horizontal_bar / stacked_bar / stacked_area)
-      // which made combinations impossible (no horizontal+stacked) and grew
-      // combinatorially. Now they are orthogonal options on the base type.
-      // Translate on load so existing widgets keep rendering; on next save
-      // the report stores the new shape.
-      if (chart.type === 'horizontal_bar') {
-        chart.type = 'bar'
-        if (chart.orientation === undefined) chart.orientation = 'horizontal'
-      } else if (chart.type === 'stacked_bar') {
-        chart.type = 'bar'
-        if (chart.stacked === undefined) chart.stacked = true
-      } else if (chart.type === 'stacked_area') {
-        chart.type = 'area'
-        if (chart.stacked === undefined) chart.stacked = true
+  redo: () => set(s => {
+    const doc = s.future[0]
+    if (!doc) return {}
+    return {
+      ...doc, past: [...s.past, docOf(s)], future: s.future.slice(1), lastStep: null, dirty: isDirty({ ...s, ...doc }),
+      selectedWidgetId: doc.widgets.some(w => w.id === s.selectedWidgetId) ? s.selectedWidgetId : null,
+    }
+  }),
+
+  addWidget: (type, { position, tab } = {}) => {
+    const { w, h, chartConfig = {} } = WIDGET_DEFAULTS[type]
+    const id = newId('w')
+    get().edit(doc => {
+      const inside = new Set(doc.containers.flatMap(c => c.tabGroups.flat()))
+      const group = tab ? doc.containers.find(c => c.clientId === tab.clientId)?.tabGroups[tab.tab] ?? [] : null
+      const neighbours = doc.widgets.filter(x => group ? group.includes(x.id) : !inside.has(x.id))
+      // Lists of widgets show their titles, so the second chart is "Chart 2"
+      const base = i18n.t(`widgets.type.${type.toLowerCase()}`)
+      const taken = new Set(doc.widgets.map(x => x.title))
+      let title = base
+      for (let n = 2; taken.has(title); n++) title = `${base} ${n}`
+      const widget: DesignerWidget = {
+        id, widgetType: type, title, body: '',
+        queryId: null, datasourceId: null, rawSql: '', chartConfig: { ...chartConfig },
+        position: position ? { x: Math.max(0, Math.min(COLS - w, position.x)), y: Math.max(0, position.y), w, h } : { x: 0, y: nextRow(neighbours), w, h },
+        style: {}, paramMapping: {}, isVisible: true,
       }
-      // Body is the new dedicated column for TEXT widget HTML. For widgets
-      // saved before V28 it might be missing on the API response, so we fall
-      // back to chartConfig.content (interim location) or widget.title
-      // (legacy HTML-in-title) so old widgets keep rendering during rollout.
-      // Three code paths:
-      //   V28+: body comes from the API column, title is the display name.
-      //   Interim: body in chartConfig.content, name in chartConfig.widgetName.
-      //   Legacy: HTML body in widget.title, no name (we blank title so the
-      //   canvas header does not duplicate the body preview).
-      const titleFromApi = (w.title as string) || ''
-      const bodyFromApi = typeof w.body === 'string' ? (w.body as string) : ''
-      const ccBag = chart as Record<string, unknown>
-      const bodyFromConfig = typeof ccBag.content === 'string' ? (ccBag.content as string) : ''
-      const widgetNameInterim = typeof ccBag.widgetName === 'string' ? (ccBag.widgetName as string) : ''
-      const legacyTitleAsBody = w.widgetType === 'TEXT' && /<[^>]+>/.test(titleFromApi)
-        ? titleFromApi
-        : ''
-
-      let resolvedBody = ''
-      let resolvedTitle = titleFromApi
-      if (bodyFromApi) {
-        resolvedBody = bodyFromApi
-      } else if (bodyFromConfig) {
-        resolvedBody = bodyFromConfig
-        resolvedTitle = widgetNameInterim || titleFromApi
-      } else if (legacyTitleAsBody) {
-        resolvedBody = legacyTitleAsBody
-        resolvedTitle = ''
-      }
-
-      return {
-        id: genId(),
-        serverId: (w.widgetId as number | undefined) ?? (w.id as number | undefined),
-        widgetType: w.widgetType as DesignerWidget['widgetType'],
-        title: resolvedTitle,
-        body: resolvedBody || '',
-        queryId: (w.queryId as number | undefined) ?? null,
-        datasourceId: (w.datasourceId as number | undefined) ?? null,
-        rawSql: (w.rawSql as string) || '',
-        chartConfig: chart,
-        position: {
-          x: Number(pos.x ?? 0),
-          y: Number(pos.y ?? (i * 4)),
-          w: Number(pos.w ?? 12),
-          h: Number(pos.h ?? 4),
-        },
-        style,
-        paramMapping: pm,
-        isVisible: w.isVisible !== false,
-        sortOrder: (w.sortOrder as number | undefined) ?? i,
-      }
+      return { widgets: [...doc.widgets, widget], ...(tab ? { containers: moveToTab(doc.containers, id, tab) } : {}) }
     })
+    set({ selectedWidgetId: id })
+  },
 
-    const parameters = (data.parameters || []).map((p: Record<string, unknown>) => ({
-      id: p.id as number | undefined,
-      name: (p.name as string) || '',
-      label: (p.label as string) || '',
-      paramType: (p.paramType as string) || 'STRING',
-      defaultValue: (p.defaultValue as string) || '',
-      isRequired: p.isRequired !== false,
-      sortOrder: (p.sortOrder as number) || 0,
-      config: typeof p.config === 'string' ? p.config : JSON.stringify(p.config ?? {}),
+  updateWidget: (id, updates) => {
+    const widget = get().widgets.find(w => w.id === id)
+    if (!widget) return
+    get().edit(doc => ({ widgets: doc.widgets.map(w => w.id === id ? { ...w, ...updates } : w) }), stepName(widget, updates))
+  },
+
+  setConfig: (id, patch) => {
+    const widget = get().widgets.find(w => w.id === id)
+    if (!widget) return
+    const chartConfig = Object.fromEntries(Object.entries({ ...widget.chartConfig, ...patch }).filter(([, v]) => v !== undefined))
+    get().updateWidget(id, { chartConfig })
+  },
+
+  moveWidget: (id, position) => {
+    // A click ends a drag by zero cells: it is not a change
+    const current = get().widgets.find(w => w.id === id)?.position
+    if (!current || (['x', 'y', 'w', 'h'] as const).every(k => current[k] === position[k])) return
+    get().updateWidget(id, { position })
+  },
+
+  removeWidget: id => {
+    get().edit(doc => ({
+      widgets: doc.widgets.filter(w => w.id !== id),
+      containers: placeOf(doc.containers, id) ? moveToTab(doc.containers, id, null) : doc.containers,
     }))
-
-    set({
-      reportId: data.id,
-      reportName: data.name,
-      reportDescription: data.description || '',
-      reportStatus: data.status as DesignerState['reportStatus'],
-      widgets,
-      parameters,
-      selectedWidgetId: null,
-      history: [JSON.parse(JSON.stringify(widgets))],
-      historyIndex: 0,
-      previewMode: false,
-      dirty: false,
-    })
+    set(s => s.selectedWidgetId === id ? { selectedWidgetId: null } : {})
   },
 
-  addWidget: (type, containerWidgetIds) => set(state => {
-    const defaults = WIDGET_DEFAULTS[type] || {}
-    const widget: DesignerWidget = {
-      id: genId(),
-      widgetType: type,
-      title: i18n.t(`widgets.type.${type.toLowerCase()}`),
-      body: '',
-      queryId: null,
-      datasourceId: null,
-      rawSql: '',
-      chartConfig: (defaults.chartConfig as Record<string, unknown>) || {},
-      position: {
-        x: defaults.position?.x || 0,
-        y: findNextY(containerWidgetIds ? state.widgets.filter(w => !containerWidgetIds.has(w.id)) : state.widgets),
-        w: defaults.position?.w || 6,
-        h: defaults.position?.h || 4,
-      },
-      style: {},
-      paramMapping: {},
-      isVisible: true,
-      sortOrder: state.widgets.length,
-    }
-    const newWidgets = [...state.widgets, widget]
-    return {
-      widgets: newWidgets,
-      selectedWidgetId: widget.id,
-      ...pushHistory({ ...state, widgets: newWidgets }),
-    }
-  }),
-
-  updateWidget: (id, updates) => set(state => {
-    const newWidgets = state.widgets.map(w =>
-      w.id === id ? { ...w, ...updates } : w
-    )
-    return {
-      widgets: newWidgets,
-      ...pushHistory({ ...state, widgets: newWidgets }),
-    }
-  }),
-
-  removeWidget: (id) => set(state => {
-    const newWidgets = state.widgets.filter(w => w.id !== id)
-    return {
-      widgets: newWidgets,
-      selectedWidgetId: state.selectedWidgetId === id ? null : state.selectedWidgetId,
-      ...pushHistory({ ...state, widgets: newWidgets }),
-    }
-  }),
-
-  duplicateWidget: (id) => set(state => {
-    const source = state.widgets.find(w => w.id === id)
-    if (!source) return {}
-    const dup: DesignerWidget = {
-      ...JSON.parse(JSON.stringify(source)),
-      id: genId(),
-      serverId: undefined,
-      title: source.title + ' (copy)',
-      position: { ...source.position, y: source.position.y + source.position.h },
-      sortOrder: state.widgets.length,
-    }
-    const newWidgets = [...state.widgets, dup]
-    // Carry the source chart's layers to the copy so combined/mixed charts keep
-    // their per-series config. Layers are stored separately, keyed by widget id;
-    // they get fresh server rows on save (their stale ids/widgetId are ignored).
-    // Copy layers 1:1 (including their categoryField/valueField); the user
-    // repoints them afterwards via the per-layer category/value editors.
-    const srcLayers = state.widgetLayers[source.id]
-    const widgetLayers = srcLayers && srcLayers.length
-      ? { ...state.widgetLayers, [dup.id]: srcLayers.map(l => ({ ...l })) }
-      : state.widgetLayers
-    return {
-      widgets: newWidgets,
-      widgetLayers,
-      selectedWidgetId: dup.id,
-      ...pushHistory({ ...state, widgets: newWidgets }),
-    }
-  }),
-
-  addServerWidget: (w) => {
-    const parse = (v: unknown, d: unknown) => {
-      if (typeof v !== 'string') return v ?? d
-      try { return JSON.parse(v) } catch { return d }
-    }
-    const pos = parse(w.position, {}) as Record<string, unknown>
-    // A backend duplicate is always in modern shape (no legacy chart-type
-    // aliases / TEXT-in-title), so a thin mapping is enough here.
-    const dup: DesignerWidget = {
-      id: genId(),
-      serverId: (w.widgetId as number | undefined) ?? (w.id as number | undefined),
-      widgetType: w.widgetType as DesignerWidget['widgetType'],
-      title: (w.title as string) || '',
-      body: (w.body as string) || '',
-      queryId: (w.queryId as number | undefined) ?? null,
-      datasourceId: (w.datasourceId as number | undefined) ?? null,
-      rawSql: (w.rawSql as string) || '',
-      chartConfig: parse(w.chartConfig, {}) as Record<string, unknown>,
-      position: {
-        x: Number(pos.x ?? 0), y: Number(pos.y ?? 0),
-        w: Number(pos.w ?? 12), h: Number(pos.h ?? 4),
-      },
-      style: parse(w.style, {}) as Record<string, unknown>,
-      paramMapping: parse(w.paramMapping, {}) as Record<string, string>,
-      isVisible: w.isVisible !== false,
-      sortOrder: (w.sortOrder as number | undefined) ?? 0,
-    }
-    set(state => {
-      const newWidgets = [...state.widgets, dup]
+  duplicateWidget: id => {
+    const copyId = newId('w')
+    get().edit(doc => {
+      const source = doc.widgets.find(w => w.id === id)
+      if (!source) return {}
+      const copy: DesignerWidget = {
+        ...source, id: copyId, serverId: undefined, copyOf: source.serverId ?? source.copyOf,
+        title: source.title ? i18n.t('designer.copy_of', { name: source.title }) : '',
+        position: { ...source.position, y: source.position.y + source.position.h },
+      }
+      const layers = doc.widgetLayers[id]
+      const place = placeOf(doc.containers, id)
       return {
-        widgets: newWidgets,
-        selectedWidgetId: dup.id,
-        ...pushHistory({ ...state, widgets: newWidgets }),
+        widgets: [...doc.widgets, copy],
+        ...(layers ? { widgetLayers: { ...doc.widgetLayers, [copyId]: layers.map(l => ({ ...l, id: newLayerId() })) } } : {}),
+        ...(place ? { containers: moveToTab(doc.containers, copyId, { clientId: place.container.clientId, tab: place.tab }) } : {}),
       }
     })
-    return dup.id
+    set({ selectedWidgetId: copyId })
   },
 
-  selectWidget: (id) => set({ selectedWidgetId: id }),
+  placeWidget: (id, target) => {
+    get().edit(doc => {
+      const group = target ? doc.containers.find(c => c.clientId === target.clientId)?.tabGroups[target.tab] ?? [] : null
+      const inside = new Set(doc.containers.flatMap(c => c.tabGroups.flat()))
+      const neighbours = doc.widgets.filter(w => w.id !== id && (group ? group.includes(w.id) : !inside.has(w.id)))
+      return {
+        containers: moveToTab(doc.containers, id, target),
+        // Under the widgets that are already there, not over them
+        widgets: doc.widgets.map(w => w.id === id ? { ...w, position: { ...w.position, y: nextRow(neighbours) } } : w),
+      }
+    })
+    if (target) get().showTab(target.clientId, target.tab)
+  },
 
-  reorderWidget: (id, newOrder) => set(state => {
-    const newWidgets = state.widgets.map(w =>
-      w.id === id ? { ...w, sortOrder: newOrder } : w
-    ).sort((a, b) => a.sortOrder - b.sortOrder)
-    return { widgets: newWidgets, dirty: true }
-  }),
+  setLayers: (widgetId, layers) => get().edit(doc => ({ widgetLayers: { ...doc.widgetLayers, [widgetId]: layers } })),
 
-  moveWidget: (id, position) => set(state => {
-    // A click on a widget ends a drag by zero cells; it is not a change and adds no undo step
-    const current = state.widgets.find(w => w.id === id)?.position
-    if (current && current.x === position.x && current.y === position.y
-        && current.w === position.w && current.h === position.h) return {}
-    const newWidgets = state.widgets.map(w =>
-      w.id === id ? { ...w, position } : w
-    )
-    return {
-      widgets: newWidgets,
-      ...pushHistory({ ...state, widgets: newWidgets }),
-    }
-  }),
+  updateLayer: (widgetId, layerId, patch) => get().edit(
+    doc => ({
+      widgetLayers: {
+        ...doc.widgetLayers,
+        [widgetId]: (doc.widgetLayers[widgetId] ?? []).map(l => l.id === layerId ? { ...l, ...patch } : l),
+      },
+    }),
+    `layer:${layerId}:${Object.keys(patch).sort().join(',')}`,
+  ),
 
-  setParameters: (params) => set({ parameters: params, dirty: true }),
+  setContainers: (containers, step) => get().edit(() => ({ containers }), step),
+  setParameters: (parameters, step) => get().edit(() => ({ parameters }), step),
+  renameParameter: (key, name) => get().edit(doc => renameFilter(doc, key, name, useQueryTexts.getState().texts)),
+  updateParameter: (key, patch) => get().edit(
+    doc => ({ parameters: doc.parameters.map(p => p.key === key ? { ...p, ...patch } : p) }),
+    `parameter:${key}:${Object.keys(patch).sort().join(',')}`,
+  ),
+  setFilterPanel: patch => get().edit(doc => ({ filterPanel: { ...doc.filterPanel, ...patch } })),
 
-  undo: () => set(state => {
-    if (state.historyIndex <= 0) return {}
-    const newIndex = state.historyIndex - 1
-    return {
-      widgets: JSON.parse(JSON.stringify(state.history[newIndex])),
-      historyIndex: newIndex,
-      selectedWidgetId: null,
-      dirty: true,
-    }
-  }),
-
-  redo: () => set(state => {
-    if (state.historyIndex >= state.history.length - 1) return {}
-    const newIndex = state.historyIndex + 1
-    return {
-      widgets: JSON.parse(JSON.stringify(state.history[newIndex])),
-      historyIndex: newIndex,
-      selectedWidgetId: null,
-      dirty: true,
-    }
-  }),
-
-  canUndo: () => get().historyIndex > 0,
-  canRedo: () => get().historyIndex < get().history.length - 1,
-
-  togglePreview: () => set(state => ({ previewMode: !state.previewMode, selectedWidgetId: null })),
-  setDirty: (dirty) => set({ dirty }),
-  reset: () => set({
-    reportId: null, reportName: '', reportDescription: '', reportStatus: 'DRAFT',
-    widgets: [], selectedWidgetId: null, parameters: [],
-    history: [[]], historyIndex: 0, previewMode: false, dirty: false,
-  }),
+  selectWidget: id => {
+    const place = id ? placeOf(get().containers, id) : null
+    set(s => ({
+      selectedWidgetId: id,
+      ...(place ? { activeTabs: { ...s.activeTabs, [place.container.clientId]: place.tab } } : {}),
+    }))
+  },
+  showTab: (clientId, tab) => set(s => ({ activeTabs: { ...s.activeTabs, [clientId]: tab } })),
+  togglePreview: () => set(s => ({ previewMode: !s.previewMode, selectedWidgetId: null })),
 }))

@@ -5,6 +5,7 @@ import com.datorio.repository.UserRepository
 import com.datorio.service.WorkspaceService
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
+import org.springframework.security.core.Authentication
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.security.core.userdetails.UserDetails
 import org.springframework.web.bind.annotation.*
@@ -23,8 +24,8 @@ class WorkspaceController(
     // ─── Overview ───
 
     @GetMapping("/overview")
-    fun overview(@AuthenticationPrincipal user: UserDetails): ResponseEntity<WorkspaceOverview> {
-        return ResponseEntity.ok(workspaceService.getOverview(getUserId(user)))
+    fun overview(@AuthenticationPrincipal user: UserDetails, auth: Authentication): ResponseEntity<WorkspaceOverview> {
+        return ResponseEntity.ok(workspaceService.getOverview(getUserId(user), auth))
     }
 
     // ─── Favorites ───
@@ -41,9 +42,10 @@ class WorkspaceController(
     @GetMapping("/favorites")
     fun favorites(
         @RequestParam(required = false) objectType: String?,
-        @AuthenticationPrincipal user: UserDetails
+        @AuthenticationPrincipal user: UserDetails,
+        auth: Authentication
     ): ResponseEntity<List<FavoriteItem>> {
-        return ResponseEntity.ok(workspaceService.getFavorites(getUserId(user), objectType))
+        return ResponseEntity.ok(workspaceService.getFavorites(getUserId(user), auth, objectType))
     }
 
     @GetMapping("/favorites/check/{objectType}/{objectId}")
@@ -81,9 +83,10 @@ class WorkspaceController(
     @GetMapping("/recent")
     fun recentItems(
         @RequestParam(defaultValue = "20") limit: Int,
-        @AuthenticationPrincipal user: UserDetails
+        @AuthenticationPrincipal user: UserDetails,
+        auth: Authentication
     ): ResponseEntity<List<RecentItemDto>> {
-        return ResponseEntity.ok(workspaceService.getRecentItems(getUserId(user), limit))
+        return ResponseEntity.ok(workspaceService.getRecentItems(getUserId(user), auth, limit))
     }
 
     // ─── Folders ───
@@ -122,8 +125,12 @@ class WorkspaceController(
     }
 
     @GetMapping("/folders/{id}/items")
-    fun folderContents(@PathVariable id: Long): ResponseEntity<List<FolderItemDto>> {
-        return ResponseEntity.ok(workspaceService.getFolderContents(id))
+    fun folderContents(
+        @PathVariable id: Long,
+        @AuthenticationPrincipal user: UserDetails,
+        auth: Authentication
+    ): ResponseEntity<List<FolderItemDto>> {
+        return ResponseEntity.ok(workspaceService.getFolderContents(id, getUserId(user), auth))
     }
 
     @PostMapping("/folders/{id}/items")

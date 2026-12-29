@@ -21,38 +21,49 @@ class JwtTokenProvider(
     }
 
     fun generateAccessToken(username: String, roles: List<String>): String {
-        return buildToken(username, roles, accessExpiration)
+        return buildToken(username, roles, TYPE_ACCESS, accessExpiration)
     }
 
     fun generateRefreshToken(username: String): String {
-        return buildToken(username, emptyList(), refreshExpiration)
+        return buildToken(username, emptyList(), TYPE_REFRESH, refreshExpiration)
     }
 
     fun getAccessTokenExpirationMs(): Long = accessExpiration
 
-    fun getUsernameFromToken(token: String): String {
-        return parseToken(token).payload.subject
-    }
+    /** The user name of a valid access token, or null. */
+    fun usernameOfAccessToken(token: String): String? = usernameOf(token, TYPE_ACCESS)
 
-    fun validateToken(token: String): Boolean {
-        return try {
-            parseToken(token)
-            true
+    /** The user name of a valid refresh token, or null. */
+    fun usernameOfRefreshToken(token: String): String? = usernameOf(token, TYPE_REFRESH)
+
+    private fun usernameOf(token: String, type: String): String? {
+        val claims = try {
+            parseToken(token).payload
+        } catch (ex: ExpiredJwtException) {
+            log.debug("Expired JWT token: {}", ex.message)
+            return null
         } catch (ex: JwtException) {
             log.warn("Invalid JWT token: ${ex.message}")
-            false
+            return null
         } catch (ex: IllegalArgumentException) {
             log.warn("JWT token is empty: ${ex.message}")
-            false
+            return null
         }
+        return claims.subject?.takeIf { typeOf(claims) == type }
     }
 
-    private fun buildToken(username: String, roles: List<String>, expirationMs: Long): String {
+    // A token issued before the "type" claim: only a refresh token has no roles
+    private fun typeOf(claims: Claims): String =
+        claims[CLAIM_TYPE]?.toString()
+            ?: if ((claims["roles"] as? Collection<*>).isNullOrEmpty()) TYPE_REFRESH else TYPE_ACCESS
+
+    private fun buildToken(username: String, roles: List<String>, type: String, expirationMs: Long): String {
         val now = Date()
         val expiry = Date(now.time + expirationMs)
         return Jwts.builder()
             .subject(username)
             .claim("roles", roles)
+            .claim(CLAIM_TYPE, type)
             .issuedAt(now)
             .expiration(expiry)
             .signWith(key)
@@ -64,5 +75,11 @@ class JwtTokenProvider(
             .verifyWith(key)
             .build()
             .parseSignedClaims(token)
+    }
+
+    companion object {
+        private const val CLAIM_TYPE = "type"
+        private const val TYPE_ACCESS = "access"
+        private const val TYPE_REFRESH = "refresh"
     }
 }

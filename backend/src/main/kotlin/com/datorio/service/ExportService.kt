@@ -1,11 +1,12 @@
 package com.datorio.service
 
+import com.datorio.config.AppMetrics
 import com.datorio.model.OutputFormat
+import com.datorio.model.ReportSnapshot
 import com.datorio.model.WidgetType
 import com.datorio.model.dto.*
 import com.datorio.repository.ReportSnapshotRepository
 import tools.jackson.databind.ObjectMapper
-import org.apache.poi.ss.usermodel.CellType
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -13,106 +14,128 @@ import org.springframework.stereotype.Service
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 @Service
 class ExportService(
     private val renderService: ReportRenderService,
     private val snapshotRepo: ReportSnapshotRepository,
-    private val objectMapper: ObjectMapper
+    private val objectMapper: ObjectMapper,
+    private val metrics: AppMetrics
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @Value("\${datorio.export.directory:/tmp/datorio-exports}")
     private lateinit var exportDir: String
 
-    /**
-     * Export a report to the requested format. Returns file bytes.
-     */
-    fun exportReport(
-        reportId: Long,
-        request: ExportRequest,
-        username: String
-    ): Pair<ByteArray, String> {
-        // Prefer a client-supplied snapshot (what's currently on screen).
-        // Fall back to a full re-render if the snapshot is absent.
-        val (reportName, widgets) = if (request.snapshot != null) {
-            val snap = request.snapshot
-            val mapped = snap.widgets.map { ws ->
-                RenderedWidget(
-                    widgetId = ws.widgetId,
-                    widgetType = WidgetType.TABLE,
-                    title = ws.title,
-                    body = null,
-                    chartConfig = "",
-                    position = "",
-                    style = "",
-                    data = WidgetData(
-                        columns = ws.columns,
-                        rows = ws.rows,
-                        rowCount = ws.rows.size,
-                        executionMs = 0L
-                    ),
-                    error = null
-                )
-            }
-            snap.reportName to mapped
-        } else {
-            val renderResult = renderService.renderReport(
-                reportId, RenderReportRequest(request.parameters), username
-            )
-            val filtered = if (request.widgetIds != null) {
-                renderResult.widgets.filter { it.widgetId in request.widgetIds }
-            } else {
-                renderResult.widgets
-            }.filter { it.data != null }
-            renderResult.reportName to filtered
-        }
+    private class ReportData(val name: String, val widgets: List<RenderedWidget>)
 
-        return when (request.format.uppercase()) {
-            "CSV" -> exportCsv(reportName, widgets, request) to
-                "${sanitizeFilename(reportName)}.csv"
-            "EXCEL", "XLSX" -> exportExcel(reportName, widgets, request) to
-                "${sanitizeFilename(reportName)}.xlsx"
-            "PDF" -> throw IllegalArgumentException(
-                "PDF export is generated client-side (html2canvas + jsPDF); this endpoint only handles CSV/EXCEL"
-            )
-            else -> throw IllegalArgumentException("Unsupported format: ${request.format}")
-        }
+    /**
+     * Export a report to the requested format. Returns file bytes and the file name.
+     */
+    fun exportReport(reportId: Long, request: ExportRequest, username: String): Pair<ByteArray, String> {
+        checkFormat(request.format)
+        val file = buildFile(loadData(reportId, request, username), request)
+        metrics.reportExported()
+        return file
     }
+
+    /**
+     * Files of an already rendered report, each at most [maxBytes]: one file when it fits, otherwise a zip,
+     * otherwise the rows split between numbered zip parts.
+     */
+    fun exportParts(rendered: RenderReportResponse, request: ExportRequest, maxBytes: Int): List<Pair<ByteArray, String>> {
+        checkFormat(request.format)
+        val data = ReportData(rendered.reportName, rendered.widgets.filter { it.data != null })
+        val whole = buildFile(data, request)
+        metrics.reportExported()
+        if (whole.first.size <= maxBytes) return listOf(whole)
+        var parts = 1
+        while (parts <= MAX_PARTS) {
+            val base = sanitizeFilename(data.name)
+            val files = (0 until parts).map { n ->
+                val file = if (parts == 1) whole else buildFile(slice(data, n, parts), request)
+                zip(file) to if (parts == 1) "$base.zip" else "${base}_part${n + 1}of$parts.zip"
+            }
+            val largest = files.maxOf { it.first.size }
+            if (largest <= maxBytes) return files
+            parts = maxOf(parts + 1, parts * largest / maxBytes + 1)
+        }
+        throw IllegalStateException("The report is too large to send by email")
+    }
+
+    private fun slice(data: ReportData, part: Int, parts: Int) = ReportData(data.name, data.widgets.map { widget ->
+        val rows = widget.data!!.rows
+        val from = (rows.size.toLong() * part / parts).toInt()
+        val to = (rows.size.toLong() * (part + 1) / parts).toInt()
+        widget.copy(data = widget.data.copy(rows = rows.subList(from, to), rowCount = to - from))
+    })
+
+    private fun zip(file: Pair<ByteArray, String>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            zip.putNextEntry(ZipEntry(file.second))
+            zip.write(file.first)
+        }
+        return out.toByteArray()
+    }
+
+    /** What is on the screen when the client sends it, otherwise a fresh render. */
+    private fun loadData(reportId: Long, request: ExportRequest, username: String): ReportData {
+        val snapshot = request.snapshot
+        if (snapshot != null) {
+            return ReportData(snapshot.reportName, snapshot.widgets.map { ws ->
+                RenderedWidget(
+                    widgetId = ws.widgetId, widgetType = WidgetType.TABLE, title = ws.title, body = null,
+                    chartConfig = "", position = "", style = "", error = null,
+                    data = WidgetData(columns = ws.columns, rows = ws.rows, rowCount = ws.rows.size, executionMs = 0L)
+                )
+            })
+        }
+        val rendered = renderService.renderReport(
+            reportId, RenderReportRequest(request.parameters, request.widgetIds), username
+        )
+        return ReportData(rendered.reportName, rendered.widgets.filter { it.data != null })
+    }
+
+    private fun checkFormat(format: String) {
+        require(format.uppercase() != "PDF") {
+            "PDF export is made in the browser; this endpoint only handles CSV and EXCEL"
+        }
+        require(format.uppercase() in FORMATS) { "Unsupported format: $format" }
+    }
+
+    private fun buildFile(data: ReportData, request: ExportRequest): Pair<ByteArray, String> =
+        if (request.format.equals("CSV", ignoreCase = true)) {
+            exportCsv(data.widgets, request) to "${sanitizeFilename(data.name)}.csv"
+        } else {
+            exportExcel(data.name, data.widgets, request) to "${sanitizeFilename(data.name)}.xlsx"
+        }
 
     /**
      * Export and save to disk, returning the snapshot with file path.
      */
-    fun exportAndSave(reportId: Long, request: ExportRequest, username: String): ExportStatusResponse {
+    fun exportAndSave(reportId: Long, request: ExportRequest, username: String, createdBy: Long? = null): ExportStatusResponse {
+        val startMs = System.currentTimeMillis()
         val (bytes, filename) = exportReport(reportId, request, username)
 
-        // Ensure export directory exists
         val dir = Paths.get(exportDir)
         Files.createDirectories(dir)
-
-        // Save file
-        val timestamp = System.currentTimeMillis()
-        val filePath = dir.resolve("${timestamp}_$filename")
+        // An ASCII name on disk: a container without a UTF-8 locale refuses other letters
+        val filePath = dir.resolve("report_${reportId}_${UUID.randomUUID()}.${filename.substringAfterLast('.')}")
         Files.write(filePath, bytes)
 
-        // Save snapshot
-        val format = when (request.format.uppercase()) {
-            "CSV" -> OutputFormat.CSV
-            "EXCEL", "XLSX" -> OutputFormat.EXCEL
-            "PDF" -> OutputFormat.PDF
-            else -> OutputFormat.JSON
-        }
-
-        val snapshot = renderService.renderAndSnapshot(
+        val snapshot = snapshotRepo.save(ReportSnapshot(
             reportId = reportId,
-            params = request.parameters,
-            username = username,
-            outputFormat = format
-        )
-        snapshot.filePath = filePath.toString()
-        snapshotRepo.save(snapshot)
-
-        log.info("Exported report {} as {} → {}", reportId, request.format, filePath)
+            parameters = objectMapper.writeValueAsString(request.parameters),
+            outputFormat = if (request.format.equals("CSV", ignoreCase = true)) OutputFormat.CSV else OutputFormat.EXCEL,
+            filePath = filePath.toString(),
+            executionMs = System.currentTimeMillis() - startMs,
+            createdBy = createdBy
+        ))
+        log.info("Exported report {} as {} to {}", reportId, request.format, filePath)
 
         return ExportStatusResponse(
             snapshotId = snapshot.id,
@@ -121,6 +144,9 @@ class ExportService(
             downloadUrl = "/api/export/download/${snapshot.id}"
         )
     }
+
+    /** The report a saved export belongs to, for the access check; null when there is no such export. */
+    fun reportOfExport(snapshotId: Long): Long? = snapshotRepo.findById(snapshotId).orElse(null)?.reportId
 
     /**
      * Get export file bytes by snapshot ID.
@@ -150,7 +176,6 @@ class ExportService(
     // ── CSV Export ──
 
     private fun exportCsv(
-        reportName: String,
         widgets: List<RenderedWidget>,
         request: ExportRequest
     ): ByteArray {
@@ -292,21 +317,24 @@ class ExportService(
 
     // ── Utilities ──
 
-    private fun escapeCsv(value: String): String {
-        return if (value.contains(',') || value.contains('"') || value.contains('\n')) {
-            "\"${value.replace("\"", "\"\"")}\""
-        } else value
+    internal fun escapeCsv(value: String): String {
+        // A text that Excel would run as a formula is opened as text
+        val safe = if (FORMULA.containsMatchIn(value)) "'$value" else value
+        return if (safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+            "\"${safe.replace("\"", "\"\"")}\""
+        } else safe
     }
 
-    private fun sanitizeFilename(name: String): String {
-        return name.replace(Regex("[^a-zA-Z0-9_\\-.]"), "_").take(100)
-    }
+    internal fun sanitizeFilename(name: String): String =
+        name.replace(Regex("[^\\p{L}\\p{M}\\p{N}_\\-. ]"), "_").trim(' ', '.').take(100).ifEmpty { "report" }
 
-    private fun sanitizeSheetName(name: String): String {
-        return name.replace(Regex("[\\[\\]\\\\/*?:]"), "_").take(31)
-    }
+    internal fun sanitizeSheetName(name: String): String =
+        name.replace(Regex("[\\[\\]\\\\/*?:\\p{Cntrl}]"), "_").take(31).trim('\'', ' ').ifEmpty { "Report" }
 
     companion object {
+        private const val MAX_PARTS = 50
+        private val FORMATS = setOf("CSV", "EXCEL", "XLSX")
+        private val FORMULA = Regex("^(=|[+\\-@].*([A-Za-z]\\(|\\|))")
         private val NUMBER = Regex("-?(0|[1-9]\\d{0,9})(\\.\\d+)?")
     }
 }

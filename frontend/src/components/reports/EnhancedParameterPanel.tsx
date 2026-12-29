@@ -1,19 +1,23 @@
-import { useState, useEffect, useCallback, useRef, Fragment } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ReportParameter } from '@/types'
 import { controlsApi, ParameterControlConfig } from '@/api/controls'
 import NumberInput from '@/components/common/NumberInput'
-import { Play, ChevronDown, ChevronRight } from 'lucide-react'
+import { Play, ChevronDown, ChevronRight, ChevronUp, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import clsx from 'clsx'
 import { log } from '@/utils/logger'
-import { groupParameters } from '@/utils/paramConfig'
+import { groupParameters, parseParamConfig } from '@/utils/paramConfig'
+import { appliedValueOf, defaultValueOf, rangeValues } from '@/utils/reportParams'
+import { dayPresets, pairDateNames, rangePresets } from '@/utils/dateRanges'
 import { useJobRunStore } from '@/store/useJobRunStore'
+import OptionPicker from './OptionPicker'
+import DateField from './DateField'
 
 interface Props {
   reportId: number
   parameters: ReportParameter[]
   onApply: (values: Record<string, unknown>) => void
-  loading?: boolean
   compact?: boolean
   className?: string
   currentParameters?: Record<string, unknown>
@@ -21,58 +25,54 @@ interface Props {
    *  Bump from the parent (e.g. on Refresh button) to refetch filter options
    *  after the underlying data source changed. */
   refreshKey?: number
+  /** A change shows the applied values again and drops the changes made on the panel (a bookmark, another report) */
+  syncKey?: number
+  onCollapse?: () => void
 }
+
+interface OptionList {
+  options: string[]
+  hasMore: boolean
+  column?: string
+  failed?: boolean
+}
+
+type Values = Record<string, string>
+
+// Up to this many options a multi-select of the side panel shows them all as buttons; a longer list is a dropdown
+const MULTI_CHIPS_MAX = 6
+
+const splitValues = (value: string) => value.split(',').map(s => s.trim()).filter(Boolean)
+const referencesParam = (query: string, name: string) => new RegExp(`:${name}(?![a-zA-Z0-9_])`).test(query)
 
 export default function EnhancedParameterPanel({
   reportId,
   parameters,
   onApply,
-  loading,
   compact = false,
   className = '',
   currentParameters,
   refreshKey = 0,
+  syncKey = 0,
+  onCollapse,
 }: Props) {
   const { t } = useTranslation()
-  const resolveDynamicDefault = (p: ReportParameter): string => {
-    const raw = (p.defaultValue || '').trim()
-    if (!raw) return ''
-    const token = raw.toLowerCase()
-    const now = new Date()
-    // Local calendar date: toISOString() would give the previous day east of UTC before the offset passes
-    const toDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    if (token === 'today' || token === '__today__' || token === '${today}') return toDate(now)
-    if (token === 'start_of_year' || token === '__start_of_year__' || token === '${start_of_year}') {
-      return toDate(new Date(now.getFullYear(), 0, 1))
-    }
-    if (token === 'start_of_month' || token === '__start_of_month__' || token === '${start_of_month}') {
-      return toDate(new Date(now.getFullYear(), now.getMonth(), 1))
-    }
-    if (token === 'end_of_year' || token === '__end_of_year__' || token === '${end_of_year}') {
-      return toDate(new Date(now.getFullYear(), 11, 31))
-    }
-    return raw
-  }
 
-  const [values, setValues] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {}
-    parameters.forEach(p => {
-      const current = currentParameters?.[p.name]
-      if (current !== undefined) {
-        init[p.name] = String(current)
-      } else if (p.defaultValue) {
-        init[p.name] = resolveDynamicDefault(p)
-      }
-    })
-    return init
-  })
+  const [values, setValues] = useState<Values>(() =>
+    Object.fromEntries(parameters.map(p => [p.name, appliedValueOf(p, currentParameters)])))
+  // The latest values for the answers that arrive later (the lists of dependent parameters)
+  const valuesRef = useRef(values)
+  const commitValues = useCallback((next: Values) => {
+    valuesRef.current = next
+    setValues(next)
+  }, [])
+
   const [controls, setControls] = useState<ParameterControlConfig[]>([])
-  const [dynamicOptions, setDynamicOptions] = useState<Record<string, string[]>>({})
-  const [hasMoreByParam, setHasMoreByParam] = useState<Record<string, boolean>>({})
-  const [columnByParam, setColumnByParam] = useState<Record<string, string>>({})
+  const [lists, setLists] = useState<Record<string, OptionList>>({})
+  const listRequests = useRef<Record<string, number>>({})
 
   // Remember last non-empty user-selected value per parameter for smart cascade restore
-  const lastKnownRef = useRef<Record<string, string>>({})
+  const lastKnownRef = useRef<Values>({})
 
   // Parameter groups collapsed by this viewer, kept per report in the browser
   const groupsKey = `datorio.filterGroups.${reportId}`
@@ -95,14 +95,21 @@ export default function EnhancedParameterPanel({
   // Load control configs. Refetch when refreshKey bumps so users pick up
   // newly added controls without page reload.
   useEffect(() => {
+    let stale = false
     controlsApi.getParameterControls(reportId)
-      .then(setControls)
+      .then(result => { if (!stale) setControls(result) })
       .catch(() => {})
+    return () => { stale = true }
   }, [reportId, refreshKey])
+
+  const controlByName = useMemo(() => new Map(controls.map(c => [c.parameterName, c])), [controls])
+  const isMulti = useCallback((p: ReportParameter) =>
+    p.paramType === 'MULTI_SELECT' || controlByName.get(p.name)?.controlType === 'MULTI_CHECKBOX', [controlByName])
 
   // Values changed by the person since the last "Apply" (a change put back counts too): only then "Apply" is
   // offered, and a job button of the report waits for it, since it sends the applied values
   const [dirty, setDirty] = useState(false)
+  const editedRef = useRef<Set<string>>(new Set())
 
   // A job button of the report waits for "Apply" only while a panel with parameters is shown
   const hasParameters = parameters.length > 0
@@ -119,85 +126,67 @@ export default function EnhancedParameterPanel({
     return () => publish(reportId, false)
   }, [reportId, hasParameters, dirty])
 
-  // Load dynamic options for a single parameter. Returns the loaded options
-  // so callers can decide whether to auto-select (e.g. for required params).
-  const loadOptions = useCallback(async (paramName: string, parentValues: Record<string, string> = {}): Promise<string[]> => {
+  // Load the options of one parameter; undefined when they are not known (an error, a newer request)
+  const loadList = useCallback(async (paramName: string, vals: Values): Promise<OptionList | undefined> => {
+    const request = (listRequests.current[paramName] ?? 0) + 1
+    listRequests.current[paramName] = request
+    // All other non-empty values, so any :param in the options SQL gets substituted
+    const parents = Object.fromEntries(Object.entries(vals).filter(([k, v]) => k !== paramName && v?.trim()))
+    let list: OptionList
     try {
-      const result = await controlsApi.loadOptions(reportId, paramName, parentValues)
-      setDynamicOptions(prev => ({ ...prev, [paramName]: result.options }))
-      setHasMoreByParam(prev => ({ ...prev, [paramName]: result.hasMore ?? false }))
-      if (result.columnName) {
-        setColumnByParam(prev => ({ ...prev, [paramName]: result.columnName! }))
-      }
-      return result.options
+      const result: { options: string[]; hasMore?: boolean; columnName?: string | null; error?: string | null } =
+        await controlsApi.loadOptions(reportId, paramName, parents)
+      list = { options: result.options, hasMore: !!result.hasMore, column: result.columnName ?? undefined, failed: !!result.error }
     } catch {
-      return []
+      list = { options: [], hasMore: false, failed: true }
     }
+    if (listRequests.current[paramName] !== request) return undefined
+    setLists(prev => ({ ...prev, [paramName]: list }))
+    return list.failed ? undefined : list
   }, [reportId])
-
-  // Collect all other non-empty parameter values (so any :param in options SQL gets substituted)
-  const collectParentValues = useCallback((paramName: string, vals: Record<string, string>) => {
-    const result: Record<string, string> = {}
-    for (const [k, v] of Object.entries(vals)) {
-      if (k !== paramName && v && v.trim()) result[k] = v
-    }
-    return result
-  }, [])
 
   // Convert string-valued form state into typed params for the render API.
   // Used by handleApply (user click) and by the auto-fill cascade (initial render).
-  const toTyped = useCallback((vals: Record<string, string>): Record<string, unknown> => {
+  const toTyped = useCallback((vals: Values): Record<string, unknown> => {
     const typed: Record<string, unknown> = {}
     parameters.forEach(p => {
       const v = vals[p.name]
       if (v === undefined) return
-      if (v === '') {
-        // Send empty string so backend knows user chose "All" (don't fall back to default)
-        typed[p.name] = ''
-        return
-      }
+      if (p.paramType === 'DATE_RANGE') { Object.assign(typed, rangeValues(p, v)); return }
+      // Send empty string so backend knows user chose "All" (don't fall back to default);
+      // several numbers go as one string "1,2" like any other multiple choice
+      if (v === '' || isMulti(p)) { typed[p.name] = v; return }
       switch (p.paramType) {
-        case 'NUMBER': typed[p.name] = Number(v); break
+        case 'NUMBER': typed[p.name] = Number.isNaN(Number(v)) ? v : Number(v); break
         case 'BOOLEAN': typed[p.name] = v === 'true'; break
         default: typed[p.name] = v
       }
     })
     return typed
-  }, [parameters])
+  }, [parameters, isMulti])
 
-  // Stable key derived from parameter names — avoids resetting values on every render
+  // Stable key derived from parameter names - avoids resetting values on every render
   const paramKey = parameters.map(p => p.name).join(',')
 
-  // Build values from parameters + currentParameters, then load all dropdown options
+  // The panel follows the applied values: a bookmark, a table row click, a filter on the page. A field the person
+  // is changing keeps its value, except after other parameters (another tab) or a new syncKey
+  const shownFor = useRef({ paramKey, syncKey })
   useEffect(() => {
-    const init: Record<string, string> = {}
-    parameters.forEach(p => {
-      const current = currentParameters?.[p.name]
-      if (current !== undefined) {
-        init[p.name] = String(current)
-      } else if (p.defaultValue) {
-        init[p.name] = resolveDynamicDefault(p)
-      }
-    })
-    setValues(init)
-    setDirty(false)  // other parameters (another tab): the panel shows the applied values again
-  }, [paramKey]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (shownFor.current.paramKey !== paramKey || shownFor.current.syncKey !== syncKey) {
+      shownFor.current = { paramKey, syncKey }
+      editedRef.current.clear()
+      setDirty(false)
+    }
+    commitValues(Object.fromEntries(parameters.map(p => [
+      p.name,
+      editedRef.current.has(p.name) ? valuesRef.current[p.name] ?? '' : appliedValueOf(p, currentParameters),
+    ])))
+  }, [paramKey, currentParameters, syncKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Values applied outside the panel (a table row click) replace the shown ones.
-  useEffect(() => {
-    if (!currentParameters) return
-    setValues(prev => {
-      let changed = false
-      const next = { ...prev }
-      parameters.forEach(p => {
-        const v = currentParameters[p.name]
-        if (v === undefined || v === null) return
-        const s = String(v)
-        if (s !== prev[p.name]) { next[p.name] = s; changed = true }
-      })
-      return changed ? next : prev
-    })
-  }, [currentParameters]) // eslint-disable-line react-hooks/exhaustive-deps
+  const listControls = useCallback(() => {
+    const visible = new Set(parameters.map(p => p.name))
+    return controls.filter(c => c.optionsQuery && c.datasourceId && visible.has(c.parameterName))
+  }, [controls, parameters])
 
   // Load dropdown options whenever controls are ready, visible parameters change,
   // or the parent bumps refreshKey (e.g. via the Refresh button after data changed).
@@ -208,549 +197,363 @@ export default function EnhancedParameterPanel({
   //            the first option, then reload dropdowns whose SQL references
   //            that parameter (so their options reflect the auto-fill).
   //
-  // Without phase 2, ClickHouse queries like `WHERE toDate(:ml_dt)` fail on
-  // empty strings, leaving dependent dropdowns with no options.
+  // Without phase 2, a query like `WHERE toDate(:day)` fails on an empty
+  // string and leaves the dependent dropdowns with no options.
   useEffect(() => {
     if (controls.length === 0) return
+    let stale = false
 
-    const runCascade = async () => {
-      const allVals: Record<string, string> = {}
-      if (currentParameters) {
-        for (const [k, v] of Object.entries(currentParameters)) {
-          if (v !== undefined && v !== null && v !== '') allVals[k] = String(v)
-        }
-      }
-      parameters.forEach(p => {
-        if (!(p.name in allVals) && p.defaultValue) {
-          allVals[p.name] = resolveDynamicDefault(p)
-        }
+    const run = async () => {
+      const relevant = listControls()
+      const vals = valuesRef.current
+      const loaded = await Promise.all(relevant.map(async c => ({ name: c.parameterName, list: await loadList(c.parameterName, vals) })))
+      if (stale) return
+
+      const autoFilled: Values = {}
+      loaded.forEach(({ name, list }) => {
+        const p = parameters.find(x => x.name === name)
+        if (!p?.isRequired || !list || list.options.length === 0) return
+        const current = valuesRef.current[name] || ''
+        // A list cut by the server cannot tell that a value is not offered
+        const offered = (isMulti(p) ? splitValues(current) : [current]).some(v => list.options.includes(v))
+        if (!current || (!offered && !list.hasMore)) autoFilled[name] = list.options[0]
       })
-      const visibleNames = new Set(parameters.map(p => p.name))
-      const relevantControls = controls.filter(
-        c => c.optionsQuery && c.datasourceId && visibleNames.has(c.parameterName),
-      )
-
-      // Phase 1: load all dropdown options in parallel
-      const phase1 = await Promise.all(
-        relevantControls.map(async c => {
-          const options = await loadOptions(
-            c.parameterName,
-            collectParentValues(c.parameterName, allVals),
-          )
-          return { control: c, options }
-        }),
-      )
-
-      // Phase 2: auto-select first option for required params and collect affected names
-      const autoFilled: Record<string, string> = {}
-      phase1.forEach(({ control: c, options }) => {
-        if (options.length === 0) return
-        const p = parameters.find(p => p.name === c.parameterName)
-        if (!p?.isRequired) return
-        const currentVal = allVals[c.parameterName] || ''
-        if (!currentVal || !options.includes(currentVal)) {
-          autoFilled[c.parameterName] = options[0]
-        }
-      })
-
       if (Object.keys(autoFilled).length === 0) return
 
-      setValues(prev => ({ ...prev, ...autoFilled }))
-      const updatedVals = { ...allVals, ...autoFilled }
+      const updated = { ...valuesRef.current, ...autoFilled }
+      commitValues(updated)
+      const affected = relevant.filter(c => !(c.parameterName in autoFilled)
+        && Object.keys(autoFilled).some(name => referencesParam(c.optionsQuery!, name)))
+      await Promise.all(affected.map(c => loadList(c.parameterName, updated)))
 
-      // Reload dropdowns that reference any auto-filled parameter
-      const affected = new Set<string>()
-      for (const filledName of Object.keys(autoFilled)) {
-        const pattern = new RegExp(`:${filledName}(?![a-zA-Z0-9_])`)
-        relevantControls.forEach(c => {
-          if (c.parameterName === filledName) return
-          if (pattern.test(c.optionsQuery!)) affected.add(c.parameterName)
-        })
-      }
-      await Promise.all(
-        [...affected].map(name =>
-          loadOptions(name, collectParentValues(name, updatedVals)),
-        ),
-      )
-
-      // Re-render widgets with the auto-filled required params.
-      // Without this, widgets initially render with empty :ml_dt, and their
-      // SQL fails on toDate('') in ClickHouse.
-      onApply(toTyped(updatedVals))
+      // Render the widgets with the auto-filled values: before, their queries had an empty one.
+      // Changes that wait for "Apply" are not sent with them
+      if (!stale && editedRef.current.size === 0) onApply(toTyped(updated))
     }
 
-    runCascade()
-  }, [controls, paramKey, refreshKey, loadOptions, collectParentValues]) // eslint-disable-line react-hooks/exhaustive-deps
+    run()
+    return () => { stale = true }
+  }, [controls, paramKey, refreshKey, loadList]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Handle cascading: when any parameter changes, reload dropdowns whose SQL references it.
-  // Keep the current value of dependent params; only clear it if the new options no longer include it.
-  const handleChange = (paramName: string, value: string) => {
-    log.filter('handleChange', { paramName, value })
-    setDirty(true)
-    // Track last non-empty selection
-    if (value) lastKnownRef.current[paramName] = value
-
-    setValues(prev => {
-      const next = { ...prev, [paramName]: value }
-      const pattern = new RegExp(`:${paramName}(?![a-zA-Z0-9_])`)
-
-      controls.forEach(c => {
-        if (!c.optionsQuery || !c.datasourceId) return
-        if (c.parameterName === paramName) return
-        if (!pattern.test(c.optionsQuery)) return
-        const prevValue = next[c.parameterName] || ''
-        const param = parameters.find(p => p.name === c.parameterName)
-        const parentVals = collectParentValues(c.parameterName, next)
-        controlsApi.loadOptions(reportId, c.parameterName, parentVals)
-          .then(result => {
-            setDynamicOptions(prev => ({ ...prev, [c.parameterName]: result.options }))
-            setHasMoreByParam(prev => ({ ...prev, [c.parameterName]: result.hasMore ?? false }))
-            if (result.columnName) {
-              setColumnByParam(prev => ({ ...prev, [c.parameterName]: result.columnName! }))
-            }
-            // Decide new value for dependent parameter
-            if (c.controlType === 'MULTI_CHECKBOX') {
-              // A multi-select keeps the chosen values that are still offered and drops the rest
-              const kept = prevValue.split(',').map(s => s.trim()).filter(v => v && result.options.includes(v))
-              log.filter('cascade multi keep', { param: c.parameterName, prevValue, kept })
-              setValues(v => ({ ...v, [c.parameterName]: kept.join(',') }))
-            } else if (prevValue && result.options.includes(prevValue)) {
-              log.filter('cascade keep', { param: c.parameterName, prevValue })
-            } else if (result.options.length > 0) {
-              // Priority: last user selection > default value > first option (required) > empty
-              const lastKnown = lastKnownRef.current[c.parameterName] || ''
-              const defaultVal = param?.defaultValue ? resolveDynamicDefault(param) : ''
-              const fallback = result.options.includes(lastKnown) ? lastKnown
-                : result.options.includes(defaultVal) ? defaultVal
-                : param?.isRequired ? (result.options[0] || '') : ''
-              log.filter('cascade fallback', { param: c.parameterName, prevValue, lastKnown, defaultVal, fallback, optionsCount: result.options.length })
-              setValues(v => ({ ...v, [c.parameterName]: fallback }))
-            } else {
-              // No options available -- clear
-              setValues(v => ({ ...v, [c.parameterName]: '' }))
-            }
-          })
-          .catch(() => {})
-      })
-
-      return next
-    })
+  /** What a dependent parameter keeps after its list changed */
+  const fitValue = (p: ReportParameter, list: OptionList): string => {
+    const current = valuesRef.current[p.name] || ''
+    // A multi-select keeps the chosen values that are still offered and drops the rest
+    if (isMulti(p)) return list.hasMore ? current : splitValues(current).filter(v => list.options.includes(v)).join(',')
+    if (current && (list.hasMore || list.options.includes(current))) return current
+    // Priority: last user selection > default value > first option (required) > empty
+    const candidates = [lastKnownRef.current[p.name], defaultValueOf(p)]
+    return candidates.find(v => v && list.options.includes(v)) ?? (p.isRequired ? list.options[0] ?? '' : '')
   }
+
+  // The lists whose SQL names a changed parameter are loaded again, then the lists that depend on them
+  const reloadDependents = async (changed: string[]) => {
+    const done = new Set(changed)
+    let level = changed
+    while (level.length > 0) {
+      const dependents = listControls().filter(c => !done.has(c.parameterName)
+        && level.some(name => referencesParam(c.optionsQuery!, name)))
+      dependents.forEach(c => done.add(c.parameterName))
+      const loaded = await Promise.all(dependents.map(async c => ({ name: c.parameterName, list: await loadList(c.parameterName, valuesRef.current) })))
+      level = []
+      for (const { name, list } of loaded) {
+        const p = parameters.find(x => x.name === name)
+        if (!p || !list) continue
+        const next = fitValue(p, list)
+        if (next === (valuesRef.current[name] || '')) continue
+        log.filter('dependent value', { param: name, next })
+        editedRef.current.add(name)
+        commitValues({ ...valuesRef.current, [name]: next })
+        level.push(name)
+      }
+    }
+  }
+
+  const change = (patch: Values) => {
+    log.filter('change', patch)
+    const names = Object.keys(patch)
+    setDirty(true)
+    names.forEach(name => {
+      editedRef.current.add(name)
+      if (patch[name]) lastKnownRef.current[name] = patch[name]
+    })
+    commitValues({ ...valuesRef.current, ...patch })
+    void reloadDependents(names)
+  }
+
+  const pairs = useMemo(() => pairDateNames(parameters.filter(p => p.paramType === 'DATE').map(p => p.name)), [parameters])
+  const presets = useMemo(() => ({ day: dayPresets(), range: rangePresets() }), [])
 
   if (parameters.length === 0) return null
 
   // Required parameters left empty: "Apply" is unavailable until they are filled
-  const missingRequired = parameters.filter(p => p.isRequired && !(values[p.name] || '').trim())
+  const missingRequired = parameters.filter(p => p.isRequired && !(values[p.name] || '').replace(/,/g, '').trim())
+  const canApply = dirty && missingRequired.length === 0
 
-  const handleApply = () => {
-    if (missingRequired.length > 0 || !dirty) return
+  const handleApply = (e?: FormEvent) => {
+    e?.preventDefault()
+    if (!canApply) return
     // The auto-fill cascade applies values too, but is not counted: a job button waits for the person
     useJobRunStore.getState().markApplied(reportId)
+    editedRef.current.clear()
     setDirty(false)
-    onApply(toTyped(values))
+    onApply(toTyped(valuesRef.current))
   }
 
-  const getControl = (paramName: string) => controls.find(c => c.parameterName === paramName)
+  const changedFromDefault = Object.fromEntries(parameters
+    .filter(p => (values[p.name] || '') !== defaultValueOf(p))
+    .map(p => [p.name, defaultValueOf(p)]))
+
+  const fieldClass = compact ? 'w-full' : 'grow basis-[190px] max-w-[320px] min-w-0'
+  const labelOf = (p: ReportParameter) => (
+    <>
+      {p.label || p.name}
+      {p.isRequired && <span className="text-red-500 ms-0.5">*</span>}
+    </>
+  )
+
+  const renderControl = (p: ReportParameter): ReactNode => {
+    const ctrl = controlByName.get(p.name)
+    const controlType = ctrl?.controlType || guessControlType(p)
+    const list = lists[p.name]
+    const options = list?.options.length ? list.options : configOptions(p)
+    const value = values[p.name] || ''
+    const label = p.label || p.name
+    const onChange = (v: string) => change({ [p.name]: v })
+    // The list is longer than one answer of the server
+    const onSearch = list?.hasMore && list.column
+      ? (q: string) => controlsApi.searchOptions(reportId, p.name, q, list.column!, 50,
+          Object.fromEntries(Object.entries(valuesRef.current).filter(([k, v]) => k !== p.name && v?.trim()))).then(r => r.options)
+      : undefined
+
+    if (isMulti(p) && (options.length > 0 || ctrl?.optionsQuery)) {
+      if (compact && !onSearch && options.length > 0 && options.length <= MULTI_CHIPS_MAX) {
+        return <ChoiceButtons options={options} value={splitValues(value)} multiple onChange={next => onChange(next.join(','))} />
+      }
+      return <OptionPicker multiple options={options} value={splitValues(value)} onSearch={onSearch} ariaLabel={label}
+        onChange={next => onChange(next.join(','))} />
+    }
+    if (controlType === 'SLIDER' && ctrl) {
+      return <SliderControl value={value} min={ctrl.sliderMin ?? 0} max={ctrl.sliderMax ?? 100} step={ctrl.sliderStep ?? 1} label={label} onChange={onChange} />
+    }
+    if (controlType === 'RADIO' && options.length > 0) {
+      return <ChoiceButtons options={options} value={value ? [value] : []} allLabel={p.isRequired ? undefined : t('common.all')}
+        onChange={next => onChange(next[0] ?? '')} />
+    }
+    if ((controlType === 'DROPDOWN' || p.paramType === 'SELECT') && (options.length > 0 || ctrl?.optionsQuery)) {
+      return <OptionPicker options={options} value={value ? [value] : []} required={p.isRequired} onSearch={onSearch} ariaLabel={label}
+        emptyLabel={p.isRequired ? t('common.choose') : t('common.all')} onChange={next => onChange(next[0] ?? '')} />
+    }
+    if (p.paramType === 'DATE_RANGE') {
+      const [from = '', to = ''] = value.split(',')
+      const setRange = (a: string, b: string) => onChange(a || b ? `${a},${b}` : '')
+      return (
+        <div className={clsx('flex gap-1.5', compact && 'flex-col')}>
+          <DateField className="flex-1 min-w-0" value={from} ariaLabel={`${label}: ${t('filters.from')}`} presets={presets.range}
+            onChange={v => setRange(v, to)} onPreset={r => setRange(r.from, r.to)} />
+          <DateField className="flex-1 min-w-0" value={to} ariaLabel={`${label}: ${t('filters.to')}`} presets={presets.range}
+            onChange={v => setRange(from, v)} onPreset={r => setRange(r.from, r.to)} />
+        </div>
+      )
+    }
+    if (p.paramType === 'DATE' || controlType === 'DATE_PICKER') {
+      const pair = pairs[p.name]
+      return <DateField value={value} ariaLabel={label} onChange={onChange} presets={pair ? presets.range : presets.day}
+        onPreset={r => change(pair ? { [pair.from]: r.from, [pair.to]: r.to } : { [p.name]: r.from })} />
+    }
+    if (p.paramType === 'BOOLEAN') {
+      return <OptionPicker options={[t('common.yes'), t('common.no')]} required={p.isRequired} ariaLabel={label}
+        value={value === 'true' ? [t('common.yes')] : value === 'false' ? [t('common.no')] : []}
+        onChange={next => onChange(next.length === 0 ? '' : next[0] === t('common.yes') ? 'true' : 'false')} />
+    }
+    return p.paramType === 'NUMBER' && !isMulti(p) ? (
+      <NumberInput value={value} onChange={v => { if (v !== value) onChange(v) }} placeholder={p.defaultValue || ''} className="input h-[38px]" />
+    ) : (
+      <input type="text" value={value} aria-label={label} onChange={e => onChange(e.target.value)}
+        placeholder={p.defaultValue || (isMulti(p) ? t('filters.list_hint') : '')} className="input h-[38px]" />
+    )
+  }
 
   const renderParam = (p: ReportParameter) => {
-    const ctrl = getControl(p.name)
-    const controlType = ctrl?.controlType || guessControlType(p)
-    const options = dynamicOptions[p.name] || (p.config?.options as string[] | undefined) || []
+    const controlType = controlByName.get(p.name)?.controlType || guessControlType(p)
 
     if (controlType === 'CHECKBOX') {
       // A flag: the box and its label on one line; the value is "true" or "false", and the controls whose
       // options query names the flag reload their options when it changes, like for any other parameter
       return (
-        <div key={p.name} className={compact ? 'w-full' : 'flex-1 min-w-[180px] max-w-[300px]'}>
-          <label className="inline-flex items-start gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 cursor-pointer">
+        <div key={p.name} className={clsx(fieldClass, !compact && 'self-end')}>
+          <label className={clsx('flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer', !compact && 'h-[38px]')}>
             <input
               type="checkbox"
               checked={values[p.name] === 'true'}
-              onChange={e => handleChange(p.name, e.target.checked ? 'true' : 'false')}
-              className="h-3.5 w-3.5 mt-px"
+              onChange={e => change({ [p.name]: e.target.checked ? 'true' : 'false' })}
+              className="h-4 w-4 shrink-0 accent-brand-600"
             />
-            <span>
-              {p.label || p.name}
-              {p.isRequired && <span className="text-red-500 ml-0.5">*</span>}
-            </span>
+            <span>{labelOf(p)}</span>
           </label>
         </div>
       )
     }
 
     return (
-      <div key={p.name} className={compact ? 'w-full' : 'flex-1 min-w-[180px] max-w-[300px]'}>
-        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-          {p.label || p.name}
-          {p.isRequired && <span className="text-red-500 ml-0.5">*</span>}
-        </label>
-
-        {controlType === 'SLIDER' && ctrl ? (
-          <SliderControl
-            value={values[p.name] || ''}
-            min={ctrl.sliderMin ?? 0}
-            max={ctrl.sliderMax ?? 100}
-            step={ctrl.sliderStep ?? 1}
-            onChange={v => handleChange(p.name, v)}
-          />
-        ) : controlType === 'RADIO' ? (
-          <RadioControl
-            value={values[p.name] || ''}
-            options={options}
-            onChange={v => handleChange(p.name, v)}
-          />
-        ) : controlType === 'MULTI_CHECKBOX' ? (
-          <MultiCheckboxControl
-            value={values[p.name] || ''}
-            options={options}
-            onChange={v => handleChange(p.name, v)}
-          />
-        ) : (controlType === 'DROPDOWN' || p.paramType === 'SELECT') && hasMoreByParam[p.name] && columnByParam[p.name] ? (
-          <TypeaheadControl
-            value={values[p.name] || ''}
-            paramName={p.name}
-            reportId={reportId}
-            columnName={columnByParam[p.name]}
-            initialOptions={dynamicOptions[p.name] || []}
-            parentValues={collectParentValues(p.name, values)}
-            onChange={v => handleChange(p.name, v)}
-          />
-        ) : controlType === 'DROPDOWN' || p.paramType === 'SELECT' ? (
-          <select
-            value={values[p.name] || ''}
-            onChange={e => handleChange(p.name, e.target.value)}
-            className="input text-sm"
-          >
-            {!p.isRequired && <option value="">{t('common.all')}</option>}
-            {options.map(opt => (
-              <option key={opt} value={opt}>{opt}</option>
-            ))}
-          </select>
-        ) : p.paramType === 'DATE' || p.paramType === 'DATE_RANGE' || controlType === 'DATE_PICKER' ? (
-          <input
-            type="date"
-            value={values[p.name] || ''}
-            onChange={e => handleChange(p.name, e.target.value)}
-            className="input text-sm"
-          />
-        ) : p.paramType === 'BOOLEAN' ? (
-          <select
-            value={values[p.name] || ''}
-            onChange={e => handleChange(p.name, e.target.value)}
-            className="input text-sm"
-          >
-            <option value="">—</option>
-            <option value="true">{t('common.yes')}</option>
-            <option value="false">{t('common.no')}</option>
-          </select>
-        ) : p.paramType === 'NUMBER' ? (
-          <NumberInput
-            value={values[p.name] || ''}
-            onChange={v => handleChange(p.name, v)}
-            placeholder={p.defaultValue || ''}
-            className="input text-sm"
-          />
-        ) : (
-          <input
-            type="text"
-            value={values[p.name] || ''}
-            onChange={e => handleChange(p.name, e.target.value)}
-            placeholder={p.defaultValue || ''}
-            className="input text-sm"
-          />
+      <div key={p.name} className={fieldClass}>
+        <p title={p.label || p.name}
+          className={clsx('text-xs font-medium text-slate-600 dark:text-slate-400 mb-1', compact ? 'break-words' : 'truncate')}>
+          {labelOf(p)}
+        </p>
+        {renderControl(p)}
+        {lists[p.name]?.failed && (
+          <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">{t('filters.options_failed')}</p>
         )}
       </div>
     )
   }
 
-  return (
-    <div className={`card ${compact ? 'p-3' : 'p-4'} ${className}`}>
-      <div className={`flex ${compact ? 'flex-col items-stretch gap-3' : 'flex-wrap items-end gap-4'}`}>
-        {groupParameters(parameters).map((section, si) => {
-          if (!section.title) return <Fragment key={si}>{section.items.map(renderParam)}</Fragment>
-          const collapsed = collapsedGroups.includes(section.title)
-          return (
-            <Fragment key={si}>
-              <button
-                type="button"
-                onClick={() => toggleGroup(section.title)}
-                aria-expanded={!collapsed}
-                title={t('reports.filter_group_toggle')}
-                className={clsx(
-                  'flex items-center gap-1 text-left text-sm font-semibold text-slate-700 dark:text-slate-200 hover:text-brand-600 dark:hover:text-brand-400',
-                  compact ? 'w-full' : 'basis-full',
-                  si > 0 && 'pt-2 border-t border-surface-200 dark:border-dark-surface-100',
-                )}
-              >
-                {collapsed ? <ChevronRight className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
-                <span className="min-w-0 break-words">{section.title}</span>
-                {collapsed && <span className="text-xs font-normal text-slate-400">({section.items.length})</span>}
-              </button>
-              {!collapsed && section.items.map(renderParam)}
-            </Fragment>
-          )
-        })}
-
+  const sections = groupParameters(parameters).map((section, si) => {
+    if (!section.title) return <Fragment key={si}>{section.items.map(renderParam)}</Fragment>
+    const collapsed = collapsedGroups.includes(section.title)
+    return (
+      <Fragment key={si}>
         <button
-          onClick={handleApply}
-          disabled={loading || missingRequired.length > 0 || !dirty}
-          className={`btn-primary h-[38px] ${compact ? 'w-full justify-center' : ''}`}
+          type="button"
+          onClick={() => toggleGroup(section.title)}
+          aria-expanded={!collapsed}
+          title={t('reports.filter_group_toggle')}
+          className={clsx(
+            'flex items-center gap-1 text-start text-sm font-semibold text-slate-700 dark:text-slate-200 hover:text-brand-600 dark:hover:text-brand-400',
+            compact ? 'w-full' : 'basis-full',
+            si > 0 && 'pt-2 border-t border-surface-200 dark:border-dark-surface-100',
+          )}
         >
-          <Play className="w-4 h-4" />
-          {t('common.apply')}
+          {collapsed ? <ChevronRight className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+          <span className="min-w-0 break-words">{section.title}</span>
+          {collapsed && <span className="text-xs font-normal text-slate-400">({section.items.length})</span>}
         </button>
-        {missingRequired.length > 0 && (
-          <p className={clsx('text-xs text-amber-600 dark:text-amber-400', compact ? 'w-full' : 'basis-full')}>
-            {t('reports.fill_required', { fields: missingRequired.map(p => p.label || p.name).join(', ') })}
-          </p>
+        {!collapsed && section.items.map(renderParam)}
+      </Fragment>
+    )
+  })
+
+  const buttons = (
+    <div className={clsx('flex items-center gap-2', !compact && 'self-end')}>
+      <button type="submit" disabled={!canApply} className={clsx('btn-primary h-[38px]', compact && 'flex-1')}>
+        <Play className="w-4 h-4" />
+        {t('common.apply')}
+      </button>
+      <button
+        type="button"
+        onClick={() => change(changedFromDefault)}
+        disabled={Object.keys(changedFromDefault).length === 0}
+        title={t('filters.reset_hint')}
+        className="btn-ghost h-[38px] px-3"
+      >
+        <RotateCcw className="w-4 h-4" />
+        {t('filters.reset')}
+      </button>
+    </div>
+  )
+
+  const notes = (dirty || missingRequired.length > 0) && (
+    <p role="status" className={clsx('text-xs text-amber-600 dark:text-amber-400', !compact && 'basis-full')}>
+      {missingRequired.length > 0
+        ? t('reports.fill_required', { fields: missingRequired.map(p => p.label || p.name).join(', ') })
+        : t('filters.not_applied')}
+    </p>
+  )
+
+  return (
+    <form
+      onSubmit={handleApply}
+      className={clsx('card flex flex-col', compact && 'md:max-h-[calc(100vh-7rem)]', dirty && 'ring-1 ring-amber-300 dark:ring-amber-700', className)}
+    >
+      <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-2">
+        <span className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
+          <SlidersHorizontal className="w-4 h-4 text-slate-400" />
+          {t('reports.filters_short')}
+        </span>
+        {onCollapse && (
+          <button type="button" onClick={onCollapse} title={t('reports.hide_filters')} className="btn-ghost text-xs px-2 py-1 gap-1">
+            <ChevronUp className="w-3.5 h-3.5" /> {t('filters.collapse')}
+          </button>
         )}
       </div>
-    </div>
-  )
-}
-
-// ═══════════════════════════════════════════
-//  Sub-components
-// ═══════════════════════════════════════════
-
-function TypeaheadControl({ value, paramName, reportId, columnName, initialOptions, parentValues, onChange }: {
-  value: string
-  paramName: string
-  reportId: number
-  columnName: string
-  initialOptions?: string[]
-  parentValues?: Record<string, string>
-  onChange: (v: string) => void
-}) {
-  const { t } = useTranslation()
-  const [query, setQuery] = useState(value)
-  const [options, setOptions] = useState<string[]>(initialOptions || [])
-  const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const containerRef = useRef<HTMLDivElement>(null)
-
-  // Update options when initialOptions change (e.g. after cascade reload)
-  useEffect(() => {
-    if (initialOptions) setOptions(initialOptions)
-  }, [initialOptions])
-
-  const search = useCallback((q: string) => {
-    if (!q.trim()) {
-      // Show initial options when input is cleared
-      setOptions(initialOptions || [])
-      setOpen((initialOptions || []).length > 0)
-      return
-    }
-    setLoading(true)
-    controlsApi.searchOptions(reportId, paramName, q, columnName, 50, parentValues)
-      .then(res => { setOptions(res.options); setOpen(true) })
-      .catch(() => setOptions([]))
-      .finally(() => setLoading(false))
-  }, [reportId, paramName, columnName, initialOptions, parentValues])
-
-  const handleInput = (q: string) => {
-    setQuery(q)
-    onChange(q)
-    clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => search(q), 300)
-  }
-
-  const handleSelect = (opt: string) => {
-    setQuery(opt)
-    onChange(opt)
-    setOpen(false)
-  }
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [])
-
-  // Sync value from outside (e.g. reset)
-  useEffect(() => { setQuery(value) }, [value])
-
-  return (
-    <div className="relative" ref={containerRef}>
-      <input
-        value={query}
-        onChange={e => handleInput(e.target.value)}
-        onFocus={() => { if (query.trim()) search(query); else if (options.length > 0) setOpen(true) }}
-        className="input text-sm w-full"
-        placeholder="..."
-        autoComplete="off"
-      />
-      {open && (loading || options.length > 0) && (
-        <div className="absolute z-50 top-full left-0 right-0 mt-1 bg-white dark:bg-dark-surface-50 border border-surface-200 dark:border-dark-surface-100 rounded-lg shadow-lg max-h-52 overflow-y-auto">
-          {loading ? (
-            <div className="px-3 py-2 text-xs text-slate-400">...</div>
-          ) : (
-            <>
-              <button
-                onClick={() => handleSelect('')}
-                className="w-full text-left px-3 py-1.5 text-xs text-slate-400 hover:bg-surface-50 dark:hover:bg-dark-surface-100 border-b border-surface-100 dark:border-dark-surface-100"
-              >
-                {t('params.all_option')}
-              </button>
-              {options.map(opt => (
-                <button
-                  key={opt}
-                  onClick={() => handleSelect(opt)}
-                  className="w-full text-left px-3 py-1.5 text-sm hover:bg-surface-50 dark:hover:bg-dark-surface-100 truncate"
-                >
-                  {opt}
-                </button>
-              ))}
-            </>
-          )}
-        </div>
+      {compact ? (
+        <>
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-3 space-y-3">{sections}</div>
+          <div className="px-4 py-3 space-y-2 border-t border-surface-200 dark:border-dark-surface-100">{notes}{buttons}</div>
+        </>
+      ) : (
+        <div className="flex flex-wrap items-start gap-x-4 gap-y-3 px-4 pb-4">{sections}{buttons}{notes}</div>
       )}
-    </div>
+    </form>
   )
 }
 
-function SliderControl({ value, min, max, step, onChange }: {
-  value: string; min: number; max: number; step: number; onChange: (v: string) => void
+// ===========================================
+//  Sub-components
+// ===========================================
+
+function SliderControl({ value, min, max, step, label, onChange }: {
+  value: string; min: number; max: number; step: number; label: string; onChange: (v: string) => void
 }) {
   const numVal = value ? Number(value) : min
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3 h-[38px]">
       <input
         type="range"
         min={min} max={max} step={step}
         value={numVal}
+        aria-label={label}
         onChange={e => onChange(e.target.value)}
-        className="flex-1 h-2 rounded-lg appearance-none cursor-pointer
+        className="flex-1 min-w-0 h-2 rounded-lg appearance-none cursor-pointer
           bg-surface-200 dark:bg-dark-surface-100
           accent-brand-500"
       />
-      <span className="text-sm font-mono text-slate-600 dark:text-slate-300 w-12 text-right">
+      <span className="text-sm tabular-nums text-slate-600 dark:text-slate-300 min-w-8 text-end">
         {numVal}
       </span>
     </div>
   )
 }
 
-function RadioControl({ value, options, onChange }: {
-  value: string; options: string[]; onChange: (v: string) => void
+/** A few options shown all at once: one of them, or several */
+function ChoiceButtons({ options, value, multiple = false, allLabel, onChange }: {
+  options: string[]; value: string[]; multiple?: boolean; allLabel?: string; onChange: (next: string[]) => void
 }) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {options.map(opt => (
-        <label key={opt} className={clsx(
-          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors',
-          value === opt
-            ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-300 dark:bg-brand-900/30 dark:text-brand-400 dark:ring-brand-700'
-            : 'bg-surface-100 text-slate-600 hover:bg-surface-200 dark:bg-dark-surface-100 dark:text-slate-300'
-        )}>
-          <input
-            type="radio" checked={value === opt}
-            onChange={() => onChange(opt)} className="sr-only"
-          />
-          {opt}
-        </label>
-      ))}
-    </div>
+  const button = (key: string, text: string, selected: boolean, onClick: () => void) => (
+    <button
+      key={key}
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={clsx(
+        'px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors text-start break-words max-w-full',
+        selected
+          ? 'bg-brand-50 border-brand-300 text-brand-700 dark:bg-brand-900 dark:border-brand-700 dark:text-brand-200'
+          : 'bg-white border-surface-300 text-slate-600 hover:border-brand-300 dark:bg-dark-surface-50 dark:border-dark-surface-200 dark:text-slate-300',
+      )}
+    >
+      {text}
+    </button>
   )
-}
-
-function MultiCheckboxControl({ value, options, onChange }: {
-  value: string; options: string[]; onChange: (v: string) => void
-}) {
-  const selected = value ? value.split(',').map(s => s.trim()) : []
-
-  const toggle = (opt: string) => {
-    const next = selected.includes(opt)
-      ? selected.filter(s => s !== opt)
-      : [...selected, opt]
-    onChange(next.join(','))
+  const toggle = (option: string) => {
+    if (!multiple) return onChange([option])
+    const next = value.includes(option) ? value.filter(v => v !== option) : [...value, option]
+    onChange(options.filter(o => next.includes(o)))
   }
-
-  if (options.length > MULTI_CHECKBOX_CHIPS_MAX) {
-    return (
-      <SearchableChecklist
-        selected={selected} options={options} onToggle={toggle}
-        onSelect={next => onChange(next.join(','))}
-      />
-    )
-  }
-
   return (
     <div className="flex flex-wrap gap-1.5">
-      {options.map(opt => (
-        <label key={opt} className={clsx(
-          'inline-flex items-center gap-1 px-2 py-1 rounded-sm text-xs cursor-pointer transition-colors',
-          selected.includes(opt)
-            ? 'bg-brand-100 text-brand-700 dark:bg-brand-900/30 dark:text-brand-400'
-            : 'bg-surface-100 text-slate-500 hover:bg-surface-200 dark:bg-dark-surface-100 dark:text-slate-400'
-        )}>
-          <input
-            type="checkbox" checked={selected.includes(opt)}
-            onChange={() => toggle(opt)} className="sr-only"
-          />
-          {opt}
-        </label>
-      ))}
+      {allLabel && button('', allLabel, value.length === 0, () => onChange([]))}
+      {options.map(o => button(o, o, value.includes(o), () => toggle(o)))}
     </div>
   )
 }
 
-// Up to this many options a multi-select shows them all as chips; a longer list gets a search box
-const MULTI_CHECKBOX_CHIPS_MAX = 12
-
-/** A long multi-select: a search box and a scrolling checklist whose ticks say what is chosen (no chips:
- *  a few hundred chosen values would push the list away). "All", "None" and "Invert" act on the shown
- *  options only, so a search narrows what they touch. */
-function SearchableChecklist({ selected, options, onToggle, onSelect }: {
-  selected: string[]; options: string[]; onToggle: (opt: string) => void; onSelect: (next: string[]) => void
-}) {
-  const { t } = useTranslation()
-  const [search, setSearch] = useState('')
-  const needle = search.trim().toLocaleLowerCase()
-  const shown = needle ? options.filter(o => o.toLocaleLowerCase().includes(needle)) : options
-  const shownSet = new Set(shown)
-  const keepOrder = (next: Set<string>) => options.filter(o => next.has(o))
-  const selectShown = () => onSelect(keepOrder(new Set([...selected, ...shown])))
-  const deselectShown = () => onSelect(selected.filter(o => !shownSet.has(o)))
-  const invertShown = () => {
-    const chosen = new Set(selected)
-    shown.forEach(o => chosen.has(o) ? chosen.delete(o) : chosen.add(o))
-    onSelect(keepOrder(chosen))
-  }
-  const bulkButton = 'text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 px-1'
-
-  return (
-    <div className="space-y-1.5">
-      <input
-        value={search}
-        onChange={e => setSearch(e.target.value)}
-        placeholder={t('common.search')}
-        className="input text-sm"
-      />
-      {shown.length > 0 && (
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={selectShown} className={bulkButton}>{t('common.select_all')}</button>
-          <button type="button" onClick={deselectShown} className={bulkButton}>{t('common.deselect_all')}</button>
-          <button type="button" onClick={invertShown} className={bulkButton}>{t('common.invert')}</button>
-        </div>
-      )}
-      <div className="max-h-48 overflow-y-auto rounded-sm border border-surface-200 dark:border-dark-surface-100 py-1">
-        {shown.map(opt => (
-          <label key={opt} className="flex items-center gap-2 px-2 py-0.5 text-xs cursor-pointer hover:bg-surface-100 dark:hover:bg-dark-surface-100">
-            <input type="checkbox" checked={selected.includes(opt)} onChange={() => onToggle(opt)} className="h-3.5 w-3.5" />
-            <span className="truncate" title={opt}>{opt}</span>
-          </label>
-        ))}
-        {shown.length === 0 && <p className="px-2 py-1 text-xs text-slate-400">{t('common.no_data')}</p>}
-      </div>
-    </div>
-  )
+/** Options written in the settings of the parameter, for one without an options query */
+function configOptions(p: ReportParameter): string[] {
+  const { options } = parseParamConfig(p.config)
+  if (Array.isArray(options)) return options.map(String)
+  return typeof options === 'string' ? splitValues(options) : []
 }
 
 /** Infer control type from parameter definition */

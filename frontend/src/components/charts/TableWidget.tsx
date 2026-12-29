@@ -1,11 +1,14 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WidgetData } from '@/types'
 import { ChevronLeft, ChevronRight, ChevronUp, ChevronDown, ChevronsUpDown, Download, ZoomIn, ZoomOut, TrendingUp, TrendingDown, Minus } from 'lucide-react'
-import * as XLSX from 'xlsx'
 import InfoTooltip from '@/components/common/InfoTooltip'
+import { downloadCsv, downloadXlsx, safeFileName } from '@/utils/exportRows'
 import { formatLocale } from '@/utils/formatLocale'
+import { parseJson } from '@/utils/safeJson'
+import { isLongInteger, sumNumbers, toFiniteNumber, toNumber } from '@/utils/toFiniteNumber'
+import { hexToRgb, pickThresholdColor } from './chartFeatures'
 
 // ═════════════════════════════════════════════════════════════════════
 // Column formatters — visual enrichment for individual table columns.
@@ -47,18 +50,13 @@ type ColumnFormatter = DeltaFormatter | HeatmapFormatter | BarFormatter
 interface ColumnNumberFormat {
   // Fixed digits after the decimal point, 0-6; unset keeps the digits of the value.
   decimals?: number
+  // Without decimals: at most so many digits after the point, so that sums of floats lose their binary tail.
+  // Values below one keep as many significant digits.
+  maxDecimals?: number
   // Thousands separator of the format locale. Default: true.
   grouping?: boolean
   prefix?: string
   suffix?: string
-}
-
-// A number or a numeric string as databases return decimals and big integers; otherwise null.
-// A code with leading zeros (00123) stays text, as in exports.
-function toFiniteNumber(v: unknown): number | null {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null
-  if (typeof v === 'string' && /^\s*-?(0|[1-9]\d*)(\.\d+)?([eE][-+]?\d+)?\s*$/.test(v)) return Number(v)
-  return null
 }
 
 function formatColumnNumber(num: number, nf: ColumnNumberFormat): string {
@@ -66,49 +64,10 @@ function formatColumnNumber(num: number, nf: ColumnNumberFormat): string {
   const digits = nf.decimals != null && Number.isFinite(d) ? Math.max(0, Math.min(6, Math.round(d))) : undefined
   const text = num.toLocaleString(formatLocale, digits != null
     ? { useGrouping: nf.grouping !== false, minimumFractionDigits: digits, maximumFractionDigits: digits }
-    : { useGrouping: nf.grouping !== false, maximumFractionDigits: 20 })
+    : nf.maxDecimals != null
+      ? { useGrouping: nf.grouping !== false, ...(Math.abs(num) < 1 ? { maximumSignificantDigits: nf.maxDecimals } : { maximumFractionDigits: nf.maxDecimals }) }
+      : { useGrouping: nf.grouping !== false, maximumFractionDigits: 20 })
   return `${nf.prefix ?? ''}${text}${nf.suffix ?? ''}`
-}
-
-function hexToRgb(hex: string): [number, number, number] | null {
-  const h = hex.replace('#', '').trim()
-  if (h.length !== 6 && h.length !== 3) return null
-  const full = h.length === 3 ? h.split('').map(c => c + c).join('') : h
-  const r = parseInt(full.slice(0, 2), 16)
-  const g = parseInt(full.slice(2, 4), 16)
-  const b = parseInt(full.slice(4, 6), 16)
-  if ([r, g, b].some(Number.isNaN)) return null
-  return [r, g, b]
-}
-
-function rgbToHex(r: number, g: number, b: number): string {
-  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)))
-  return '#' + [clamp(r), clamp(g), clamp(b)].map(v => v.toString(16).padStart(2, '0')).join('')
-}
-
-function pickStopColor(value: number, stops: ColorStop[], mode: 'step' | 'gradient'): string | undefined {
-  if (!stops.length || !Number.isFinite(value)) return undefined
-  const sorted = [...stops].sort((a, b) => a.at - b.at)
-  if (mode === 'step') {
-    for (const s of sorted) if (value <= s.at) return s.color
-    return sorted[sorted.length - 1].color
-  }
-  if (value <= sorted[0].at) return sorted[0].color
-  if (value >= sorted[sorted.length - 1].at) return sorted[sorted.length - 1].color
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const a = sorted[i], b = sorted[i + 1]
-    if (value >= a.at && value <= b.at) {
-      const t = (value - a.at) / (b.at - a.at || 1)
-      const av = hexToRgb(a.color), bv = hexToRgb(b.color)
-      if (!av || !bv) return a.color
-      return rgbToHex(
-        av[0] + (bv[0] - av[0]) * t,
-        av[1] + (bv[1] - av[1]) * t,
-        av[2] + (bv[2] - av[2]) * t,
-      )
-    }
-  }
-  return undefined
 }
 
 // Text over a fill set by the report: the theme text colour is light in dark mode and fades on the light
@@ -150,10 +109,9 @@ function renderCellStyle(
   const fillText = readableTextOn(baseBg ?? rowBg)
   if (fillText) style.color = fillText
   if (fmt?.type === 'heatmap') {
-    const num = Number(rawValue)
-    if (Number.isFinite(num)) {
-      const mode = fmt.colorMode === 'step' ? 'step' : 'gradient'
-      const color = pickStopColor(num, fmt.colorStops, mode)
+    const num = toNumber(rawValue)
+    if (num !== null) {
+      const color = pickThresholdColor(num, fmt.colorStops || [], fmt.colorMode === 'step' ? 'step' : 'gradient')
       if (color) {
         if (fmt.background) {
           style.backgroundColor = color
@@ -167,15 +125,14 @@ function renderCellStyle(
     // Fill the cell background with a light pastel bar from left to the
     // value ratio (in-cell bar formatter). The number itself is rendered
     // right-aligned by renderCellContent so it reads naturally over the bar.
-    const num = Number(rawValue)
     const max = colMax && colMax > 0 ? colMax : 1
-    const ratio = Number.isFinite(num) ? Math.min(1, Math.abs(num) / max) : 0
+    const ratio = Math.min(1, Math.abs(toNumber(rawValue) ?? 0) / max)
     if (ratio > 0) {
       const rgb = hexToRgb(fmt.color || '#3b82f6')
       const bg = rgb ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.25)` : 'rgba(59,130,246,0.25)'
       style.backgroundImage = `linear-gradient(to right, ${bg} ${ratio * 100}%, transparent ${ratio * 100}%)`
-      style.textAlign = 'right'
     }
+    if (toNumber(rawValue) !== null) style.textAlign = 'right'
   }
   return Object.keys(style).length > 0 ? style : undefined
 }
@@ -188,8 +145,11 @@ function renderCellContent(
 ): ReactNode {
   if (rawValue == null) return nullText ? <span className="text-slate-400">{nullText}</span> : null
 
-  if (fmt?.type === 'delta') {
-    const num = Number(rawValue)
+  const text = typeof rawValue === 'object' ? JSON.stringify(rawValue) : String(rawValue)
+  // An identifier too long for a number is shown digit by digit
+  const num = typeof rawValue === 'string' && isLongInteger(rawValue) ? null : toNumber(rawValue)
+
+  if (fmt?.type === 'delta' && num !== null) {
     const showArrow = fmt.showArrow !== false
     const colorMode = fmt.colorMode === 'none' ? 'none' : 'sign'
     const colorClass = colorMode === 'sign'
@@ -199,13 +159,12 @@ function renderCellContent(
       : ''
     const Icon = num > 0 ? TrendingUp : num < 0 ? TrendingDown : Minus
     // With a number format the sign goes before the prefix: +$1,200.00, -$300.00
-    const text = !Number.isFinite(num) ? String(rawValue)
-      : nf ? `${num > 0 ? '+' : num < 0 ? '-' : ''}${formatColumnNumber(Math.abs(num), nf)}`
+    const change = nf ? `${num > 0 ? '+' : num < 0 ? '-' : ''}${formatColumnNumber(Math.abs(num), nf)}`
       : `${num > 0 ? '+' : ''}${num}`
     return (
       <span className={`inline-flex items-center gap-1 ${colorClass}`}>
         {showArrow && <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />}
-        <span dir="ltr">{text}</span>
+        <span dir="ltr">{change}</span>
       </span>
     )
   }
@@ -214,18 +173,54 @@ function renderCellContent(
     // The bar itself is painted on the cell background via renderCellStyle
     // (linear-gradient). Here we just emit the right-aligned number with
     // tabular-nums so values line up cleanly across rows.
-    const num = Number(rawValue)
     return (
       <span className="tabular-nums">
-        {!Number.isFinite(num) ? String(rawValue)
-          : nf ? formatColumnNumber(num, nf) : num.toLocaleString(formatLocale)}
+        {num === null ? text : nf ? formatColumnNumber(num, nf) : num.toLocaleString(formatLocale)}
       </span>
     )
   }
 
   // Default / heatmap text (style is applied via renderCellStyle).
-  const num = toFiniteNumber(rawValue)
-  return nf && num != null ? formatColumnNumber(num, nf) : String(rawValue)
+  const plain = toFiniteNumber(rawValue)
+  return nf && plain !== null ? formatColumnNumber(plain, nf) : text
+}
+
+/** The total of a column as text, '' for a column without numbers */
+function columnTotal(
+  rows: Record<string, unknown>[], col: string, agg: string, explicit: boolean, nf: ColumnNumberFormat | undefined,
+): string {
+  const cells = rows.map(r => r[col])
+  const known = cells.filter(v => v !== null && v !== undefined && v !== '')
+  // Codes with leading zeros and identifiers too long for a number are added up only when the column is set so
+  if (!explicit && known.some(v => typeof v === 'string' && isLongInteger(v))) return ''
+  const numbers = known.flatMap(v => {
+    const num = explicit ? toNumber(v) : toFiniteNumber(v)
+    return num === null ? [] : [num]
+  })
+  const isNumeric = numbers.length > 0 && numbers.length >= known.length * 0.5
+  if (!isNumeric && !(explicit && rows.length > 0 && (agg === 'COUNT' || agg === 'DISTINCT_COUNT'))) return ''
+
+  // Counts stay plain; sums, averages and extremes take the number format of the column
+  const format = (n: number, avg = false) => nf
+    ? formatColumnNumber(n, avg && nf.decimals == null ? { ...nf, decimals: 2 } : nf)
+    : n.toLocaleString(formatLocale, avg ? { maximumFractionDigits: 2 } : undefined)
+  switch (agg) {
+    case 'SUM': return format(sumNumbers(numbers))
+    case 'COUNT': return String(rows.length)
+    case 'DISTINCT_COUNT': return String(new Set(cells).size)
+    case 'AVG': return format(sumNumbers(numbers) / numbers.length, true)
+    case 'MIN': return format(numbers.reduce((a, b) => Math.min(a, b)))
+    case 'MAX': return format(numbers.reduce((a, b) => Math.max(a, b)))
+    default: return ''
+  }
+}
+
+/** Numbers by size, text by the alphabet with numbers inside it by size, numbers before text */
+function compareCells(a: unknown, b: unknown): number {
+  const x = toNumber(a), y = toNumber(b)
+  if (x !== null && y !== null && x !== y) return x - y
+  if ((x === null) !== (y === null)) return x === null ? 1 : -1
+  return String(a).localeCompare(String(b), undefined, { numeric: x !== null })
 }
 
 const DENSITY_CONFIG = {
@@ -243,61 +238,29 @@ interface Props {
   chartConfig?: string
   onRowClick?: (row: Record<string, unknown>) => void
   clickable?: boolean
+  // The pointer is over a row; null when it left the table
+  onRowHover?: (row: Record<string, unknown> | null) => void
+  // The rows of the page with another value in this column fade
+  highlightField?: string
+  highlightValue?: unknown
   // Publishes the currently sorted/column-filtered table state so the parent
   // (ReportViewerPage) can feed the exact on-screen data into export.
   onDisplayStateChange?: (state: { columns: string[]; rows: Record<string, unknown>[] }) => void
 }
 
-function parseConfig(raw?: string): Record<string, unknown> {
-  if (!raw) return {}
-  try { return JSON.parse(raw) } catch { return {} }
-}
-
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
-}
-
-function exportCsv(cols: string[], rows: Record<string, unknown>[], filename: string) {
-  const escape = (v: unknown) => {
-    if (v == null) return ''
-    const s = String(v)
-    return s.includes(',') || s.includes('"') || s.includes('\n')
-      ? `"${s.replace(/"/g, '""')}"` : s
-  }
-  const header = cols.map(c => escape(c)).join(',')
-  const body = rows.map(row => cols.map(c => escape(row[c])).join(',')).join('\n')
-  const csv = '\ufeff' + header + '\n' + body
-  downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), filename + '.csv')
-}
-
-function exportXlsx(cols: string[], rows: Record<string, unknown>[], filename: string) {
-  const data = rows.map(row => {
-    const obj: Record<string, unknown> = {}
-    cols.forEach(c => { obj[c] = row[c] ?? '' })
-    return obj
-  })
-  const ws = XLSX.utils.json_to_sheet(data, { header: cols })
-  const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, ws, 'Data')
-  XLSX.writeFile(wb, filename + '.xlsx')
-}
-
-export default function TableWidget({ data, title, chartConfig, onRowClick, clickable, onDisplayStateChange }: Props) {
+export default function TableWidget({
+  data, title, chartConfig, onRowClick, clickable, onRowHover, highlightField, highlightValue, onDisplayStateChange,
+}: Props) {
   const { t } = useTranslation()
-  const config = useMemo(() => parseConfig(chartConfig), [chartConfig])
+  const config = useMemo(() => parseJson<Record<string, unknown>>(chartConfig, {}), [chartConfig])
   const density: Density = (config.tableDensity as string) in DENSITY_CONFIG
     ? (config.tableDensity as Density)
     : 'default'
   const { rowHeight, textClass, cellPad, headerHeight } = DENSITY_CONFIG[density]
   // Text of a cell without a value (chartConfig.nullText): "null" unless set, empty for a blank cell
   const nullText = typeof config.nullText === 'string' ? config.nullText : 'null'
-  const cols = data.columns || []
-  const allRows = data.rows || []
+  const cols = useMemo(() => data.columns || [], [data.columns])
+  const allRows = useMemo(() => data.rows || [], [data.rows])
 
   // Determine visible columns from config
   const visibleCols = useMemo(() => (
@@ -328,8 +291,7 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
       } else {
         let m = 0
         for (const r of allRows) {
-          const v = Math.abs(Number(r[col]))
-          if (Number.isFinite(v) && v > m) m = v
+          m = Math.max(m, Math.abs(toNumber(r[col]) ?? 0))
         }
         out[col] = m
       }
@@ -351,10 +313,7 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
           if (av == null && bv == null) return 0
           if (av == null) return 1
           if (bv == null) return -1
-          const an = Number(av), bn = Number(bv)
-          const cmp = (!isNaN(an) && !isNaN(bn))
-            ? an - bn
-            : String(av).localeCompare(String(bv))
+          const cmp = compareCells(av, bv)
           return sortDir === 'asc' ? cmp : -cmp
         })
       : allRows
@@ -377,25 +336,44 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
   const effectiveHeaderHeight = Math.round(headerHeight * zoomFactor)
 
   const containerRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const [autoPageSize, setAutoPageSize] = useState(20)
   const [userPageSize, setUserPageSize] = useState<number>(0) // 0 = use config/auto
   const [page, setPage] = useState(0)
 
+  const showTotals = !!config.showTotals
+  const totals = useMemo(() => {
+    if (!showTotals) return null
+    const perColumn = (config.totalsPerColumn as Record<string, string>) || {}
+    const common = (config.totalsAggregation as string) || 'SUM'
+    return visibleCols.map(col => {
+      const own = perColumn[col]
+      return own === 'NONE' || !own && common === 'NONE' ? null : columnTotal(allRows, col, own || common, !!own, numberFormats[col])
+    })
+  }, [showTotals, config.totalsPerColumn, config.totalsAggregation, visibleCols, allRows, numberFormats])
+
+  const hasRows = allRows.length > 0
   // Auto-calculate page size based on container height
   useEffect(() => {
     if (configPageSize > 0 || userPageSize > 0) return
     const el = containerRef.current
     if (!el) return
     const observer = new ResizeObserver(([entry]) => {
-      const h = entry.contentRect.height
-      const available = h - effectiveHeaderHeight - FOOTER_HEIGHT - (title ? 28 : 0)
-      const rows = Math.max(5, Math.floor(available / effectiveRowHeight))
-      setAutoPageSize(rows)
-      setPage(0)
+      const box = scrollRef.current
+      const row = box?.querySelector('tbody tr')
+      if (box && row) {
+        // The real sizes: the scale of the table is part of them
+        const heightOf = (selector: string) => box.querySelector(selector)?.getBoundingClientRect().height ?? 0
+        const available = box.clientHeight - heightOf('thead') - heightOf('tfoot')
+        setAutoPageSize(Math.max(5, Math.floor(available / row.getBoundingClientRect().height)))
+        return
+      }
+      const available = entry.contentRect.height - effectiveHeaderHeight - FOOTER_HEIGHT - (title ? 28 : 0)
+      setAutoPageSize(Math.max(5, Math.floor(available / effectiveRowHeight)))
     })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [title, configPageSize, userPageSize, effectiveRowHeight, effectiveHeaderHeight])
+  }, [title, configPageSize, userPageSize, effectiveRowHeight, effectiveHeaderHeight, showTotals, hasRows])
 
   const pageSize = userPageSize > 0 ? userPageSize : configPageSize > 0 ? configPageSize : autoPageSize
 
@@ -421,19 +399,30 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
     setPage(0)
   }, [])
 
-  const filename = (title || 'data').replace(/[^a-zA-Zа-яА-ЯёЁ0-9_-]/g, '_')
+  // A highlighted value fades the other rows only on the page where it is seen
+  const isHighlighted = (row: Record<string, unknown>) =>
+    !!highlightField && highlightField in row && String(row[highlightField] ?? '') === String(highlightValue ?? '')
+  const fadeOthers = pageRows.some(isHighlighted)
+
+  // The whole table in the order of the screen
+  const exported = () => ({ columns: visibleCols, rows: sortedRows })
+  const filename = safeFileName(title, 'data')
+
+  const onEnter = (action: () => void) => (e: KeyboardEvent) => {
+    if (e.key === 'Enter' && e.target === e.currentTarget) action()
+  }
 
   const description = config.description as string | undefined
 
   return (
-    <div ref={containerRef} className="h-full flex flex-col overflow-hidden">
+    <div ref={containerRef} className="@container h-full flex flex-col overflow-hidden">
       {(title || description) && (
-        <div className="flex items-center gap-1 mb-2 px-1">
-          {title && <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300">{title}</h3>}
+        <div className="flex items-center gap-1 mb-2 ps-1 pe-7">
+          {title && <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300 truncate" title={title}>{title}</h3>}
           <InfoTooltip description={description} />
         </div>
       )}
-      <div className="flex-1 overflow-auto rounded-lg border border-surface-200 dark:border-dark-surface-100">
+      <div ref={scrollRef} className="flex-1 overflow-auto rounded-lg border border-surface-200 dark:border-dark-surface-100">
         <table className={`w-full ${textClass}`} style={{
           transform: `scale(${zoomFactor})`,
           transformOrigin: 'top left',
@@ -447,6 +436,9 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
                   <th
                     key={col}
                     onClick={() => handleSort(col)}
+                    onKeyDown={onEnter(() => handleSort(col))}
+                    tabIndex={0}
+                    aria-sort={!isActive ? undefined : sortDir === 'asc' ? 'ascending' : 'descending'}
                     className={`${cellPad} ${numberFormats[col] ? 'text-end' : 'text-start'} font-medium whitespace-nowrap cursor-pointer select-none hover:text-slate-800 dark:hover:text-slate-200 ${
                       isActive ? 'text-brand-600 dark:text-brand-400' : 'text-slate-600 dark:text-slate-400'
                     }`}
@@ -466,7 +458,10 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
               })}
             </tr>
           </thead>
-          <tbody className="divide-y divide-surface-200 dark:divide-dark-surface-100">
+          <tbody
+            className="divide-y divide-surface-200 dark:divide-dark-surface-100"
+            onMouseLeave={onRowHover ? () => onRowHover(null) : undefined}
+          >
             {pageRows.map((row, i) => {
               // Conditional background via chartConfig.rowColorBy + rowColors.
               //   "rowColorBy": "Приоритет",
@@ -486,9 +481,12 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
               return (
                 <tr
                   key={safeePage * pageSize + i}
-                  onClick={onRowClick ? () => onRowClick(row as Record<string, unknown>) : undefined}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  onKeyDown={clickable && onRowClick ? onEnter(() => onRowClick(row)) : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  onMouseEnter={onRowHover ? () => onRowHover(row) : undefined}
                   style={rowBg ? { backgroundColor: rowBg } : undefined}
-                  className={`transition-colors ${
+                  className={`transition ${fadeOthers && !isHighlighted(row) ? 'opacity-40 ' : ''}${
                     clickable
                       ? 'cursor-pointer hover:bg-brand-100 dark:hover:bg-brand-900/40'
                       : 'hover:bg-surface-50 dark:hover:bg-dark-surface-50/50'
@@ -512,45 +510,17 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
               )
             })}
           </tbody>
-          {!!config.showTotals && (() => {
-            const defaultAgg = (config.totalsAggregation as string) || 'SUM'
-            const perCol = (config.totalsPerColumn as Record<string, string>) || {}
-            return (
-              <tfoot className="sticky bottom-0 bg-surface-100 dark:bg-dark-surface-100 border-t-2 border-surface-300 dark:border-dark-surface-100">
-                <tr>
-                  {visibleCols.map((col, ci) => {
-                    const agg = perCol[col] || defaultAgg
-                    if (agg === 'NONE') return <td key={col} className={`${cellPad}`} />
-                    const values = allRows.map(r => Number(r[col])).filter(n => !isNaN(n))
-                    const isNumeric = values.length > 0 && values.length >= allRows.length * 0.5
-                    let result = ''
-                    // Counts stay plain; sums, averages and extremes take the number format of the column
-                    const nf = numberFormats[col]
-                    const fmtTotal = (n: number, avg = false) => nf
-                      ? formatColumnNumber(n, avg && nf.decimals == null ? { ...nf, decimals: 2 } : nf)
-                      : n.toLocaleString(formatLocale, avg ? { maximumFractionDigits: 2 } : undefined)
-                    if (isNumeric && values.length > 0) {
-                      switch (agg) {
-                        case 'SUM': result = fmtTotal(values.reduce((a, b) => a + b, 0)); break
-                        case 'COUNT': result = String(allRows.length); break
-                        case 'DISTINCT_COUNT': result = String(new Set(allRows.map(r => r[col])).size); break
-                        case 'AVG': result = fmtTotal(values.reduce((a, b) => a + b, 0) / values.length, true); break
-                        case 'MIN': result = fmtTotal(Math.min(...values)); break
-                        case 'MAX': result = fmtTotal(Math.max(...values)); break
-                      }
-                    } else if (ci === 0) {
-                      result = t('common.total')
-                    }
-                    return (
-                      <td key={col} className={`${cellPad} whitespace-nowrap font-semibold text-slate-800 dark:text-slate-200${nf ? ' text-end tabular-nums' : ''}`}>
-                        {result}
-                      </td>
-                    )
-                  })}
-                </tr>
-              </tfoot>
-            )
-          })()}
+          {totals && allRows.length > 0 && (
+            <tfoot className="sticky bottom-0 bg-surface-100 dark:bg-dark-surface-100 border-t-2 border-surface-300 dark:border-dark-surface-100">
+              <tr>
+                {visibleCols.map((col, i) => (
+                  <td key={col} className={`${cellPad} whitespace-nowrap font-semibold text-slate-800 dark:text-slate-200${numberFormats[col] ? ' text-end tabular-nums' : ''}`}>
+                    {totals[i] || (i === 0 && totals[i] !== null ? t('common.total') : '')}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          )}
         </table>
         {allRows.length === 0 && (
           <div className="py-8 text-center text-sm text-slate-400">{t('common.no_data')}</div>
@@ -560,13 +530,15 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
       <div className="flex items-center justify-between mt-1 px-1 gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap">
-            {data.rowCount} {t('common.rows')} · {data.executionMs}ms
+            {t('table.row_count', { shown: data.rowCount.toLocaleString(formatLocale) })}<span className="hidden @md:inline"> · {data.executionMs}ms</span>
             {data.truncated && <span className="ml-1 text-amber-500" title={t('table.truncated_hint')}>{t('table.truncated')}</span>}
           </span>
           <select
+            data-export-hidden
             value={userPageSize || ''}
             onChange={e => handlePageSizeChange(e.target.value)}
-            className="text-[10px] border border-surface-200 dark:border-dark-surface-100 rounded-sm px-1 py-0.5 bg-white dark:bg-dark-surface-200 text-slate-600 dark:text-slate-300"
+            aria-label={t('common.pagination.page_size')}
+            className="hidden @xs:block text-[10px] border border-surface-200 dark:border-dark-surface-100 rounded-sm px-1 py-0.5 bg-white dark:bg-dark-surface-200 text-slate-600 dark:text-slate-300"
           >
             <option value="0">{t('common.pagination.auto')}</option>
             <option value="10">10</option>
@@ -577,7 +549,7 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
           </select>
         </div>
         {/* Zoom controls */}
-        <div className="flex items-center gap-1">
+        <div data-export-hidden className="hidden @lg:flex items-center gap-1">
           <button
             onClick={() => setZoom(z => Math.max(50, z - 10))}
             disabled={zoom <= 50}
@@ -607,14 +579,16 @@ export default function TableWidget({ data, title, chartConfig, onRowClick, clic
           {allRows.length > 0 && (
             <>
               <button
-                onClick={() => exportCsv(visibleCols, allRows as Record<string, unknown>[], filename)}
+                data-export-hidden
+                onClick={() => downloadCsv(exported(), filename)}
                 className="text-[10px] px-1.5 py-0.5 rounded-sm hover:bg-surface-100 dark:hover:bg-dark-surface-100 text-slate-500 dark:text-slate-400 flex items-center gap-0.5"
                 title={t('common.export_csv')}
               >
                 <Download className="w-3 h-3" /> CSV
               </button>
               <button
-                onClick={() => exportXlsx(visibleCols, allRows as Record<string, unknown>[], filename)}
+                data-export-hidden
+                onClick={() => downloadXlsx([{ ...exported(), title }], filename)}
                 className="text-[10px] px-1.5 py-0.5 rounded-sm hover:bg-surface-100 dark:hover:bg-dark-surface-100 text-slate-500 dark:text-slate-400 flex items-center gap-0.5"
                 title={t('common.export_excel')}
               >

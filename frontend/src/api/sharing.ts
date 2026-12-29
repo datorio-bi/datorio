@@ -17,6 +17,12 @@ export interface ShareEntry {
   createdAt: string;
 }
 
+export interface ShareCandidate {
+  id: number;
+  name: string;
+  displayName: string | null;
+}
+
 export interface SharedObjectItem {
   objectType: string;
   objectId: number;
@@ -31,6 +37,10 @@ export interface SharedObjectItem {
 // ═══════════════════════════════════════════
 
 export const sharingApi = {
+  /** Users and roles an object can be shared with */
+  candidates: () =>
+    api.get<{ users: ShareCandidate[]; roles: ShareCandidate[] }>('/sharing/candidates').then(r => r.data),
+
   /** Get all shares for an object */
   getShares: (objectType: string, objectId: number) =>
     api.get<ShareEntry[]>(`/sharing/${objectType}/${objectId}`).then(r => r.data),

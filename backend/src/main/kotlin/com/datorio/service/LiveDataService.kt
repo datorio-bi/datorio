@@ -64,20 +64,14 @@ class LiveDataService(
         val emitter = SseEmitter(SSE_TIMEOUT_MS)
         val entry = SubscriptionEntry(emitter, userId)
 
-        val list = subscriptions.computeIfAbsent(reportId) { CopyOnWriteArrayList() }
-        list.add(entry)
+        // compute() adds and removes under one lock, so a list being dropped cannot take a new subscriber with it
+        subscriptions.compute(reportId) { _, list -> (list ?: CopyOnWriteArrayList()).apply { add(entry) } }
 
-        // Cleanup on completion/timeout/error
-        val cleanup = Runnable {
-            list.remove(entry)
-            if (list.isEmpty()) subscriptions.remove(reportId)
-            log.debug("SSE subscription removed for report {} (user {})", reportId, userId)
-        }
-        emitter.onCompletion(cleanup)
-        emitter.onTimeout(cleanup)
-        emitter.onError { cleanup.run() }
+        emitter.onCompletion { drop(reportId, listOf(entry)) }
+        emitter.onTimeout { emitter.complete() }
+        emitter.onError { drop(reportId, listOf(entry)) }
 
-        log.info("SSE subscription created for report {} (user {}). Total subs: {}", reportId, userId, list.size)
+        log.info("SSE subscription created for report {} (user {}). Total subs: {}", reportId, userId, getSubscriberCount(reportId))
 
         // Send initial connection event
         try {
@@ -205,8 +199,7 @@ class LiveDataService(
                     removed++
                 }
             }
-            entries.removeAll(dead)
-            if (entries.isEmpty()) subscriptions.remove(reportId)
+            drop(reportId, dead)
         }
 
         if (sent > 0 || removed > 0) {
@@ -217,6 +210,11 @@ class LiveDataService(
     // ═══════════════════════════════════════════
     //  Internal
     // ═══════════════════════════════════════════
+
+    private fun drop(reportId: Long, dead: List<SubscriptionEntry>) {
+        if (dead.isEmpty()) return
+        subscriptions.computeIfPresent(reportId) { _, list -> list.apply { removeAll(dead) }.takeIf { it.isNotEmpty() } }
+    }
 
     private fun broadcast(reportId: Long, event: LiveEvent) {
         val entries = subscriptions[reportId] ?: return
@@ -237,8 +235,7 @@ class LiveDataService(
                 dead.add(entry)
             }
         }
-        entries.removeAll(dead)
-        if (entries.isEmpty()) subscriptions.remove(reportId)
+        drop(reportId, dead)
 
         log.debug("Broadcast '{}' to report {}: sent={}, dead={}", event.type, reportId, sentCount, dead.size)
     }

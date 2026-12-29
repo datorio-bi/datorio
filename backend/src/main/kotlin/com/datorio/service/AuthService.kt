@@ -73,12 +73,11 @@ class AuthService(
     }
 
     fun refreshToken(request: RefreshTokenRequest): TokenResponse {
-        require(jwtTokenProvider.validateToken(request.refreshToken)) {
+        val username = requireNotNull(jwtTokenProvider.usernameOfRefreshToken(request.refreshToken)) {
             "Invalid refresh token"
         }
-        val username = jwtTokenProvider.getUsernameFromToken(request.refreshToken)
-        val user = userRepository.findByUsername(username)
-            .orElseThrow { IllegalArgumentException("User not found") }
+        val user = userRepository.findByUsername(username).orElse(null)
+        require(user != null && user.isActive) { "Invalid refresh token" }
 
         val roles = user.roles.map { it.name }
         return TokenResponse(

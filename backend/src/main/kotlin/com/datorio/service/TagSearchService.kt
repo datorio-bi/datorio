@@ -3,6 +3,7 @@ package com.datorio.service
 import com.datorio.model.*
 import com.datorio.model.dto.*
 import com.datorio.repository.*
+import org.springframework.security.core.Authentication
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -18,20 +19,22 @@ class TagService(
     // ─── Tag CRUD ───
 
     fun listTags(): List<TagDto> {
-        val tags = tagRepo.findAllOrdered()
-        val counts = objectTagRepo.countByTag()
-            .associate { (it[0] as Long) to (it[1] as Long).toInt() }
-        return tags.map { it.toDto(counts[it.id] ?: 0) }
+        val counts = usageCounts()
+        return tagRepo.findAllOrdered().map { it.toDto(counts[it.id] ?: 0) }
     }
 
     fun searchTags(query: String): List<TagDto> {
-        return tagRepo.findByNameContainingIgnoreCase(query).map { it.toDto(0) }
+        val counts = usageCounts()
+        return tagRepo.findByNameContainingIgnoreCase(query).map { it.toDto(counts[it.id] ?: 0) }
     }
+
+    private fun usageCounts(): Map<Long, Int> =
+        objectTagRepo.countByTag().associate { (it[0] as Long) to (it[1] as Long).toInt() }
 
     @Transactional
     fun createTag(name: String, color: String?, userId: Long): TagDto {
         val existing = tagRepo.findByNameIgnoreCase(name.trim())
-        if (existing != null) return existing.toDto(0)
+        if (existing != null) return existing.toDto(usageCounts()[existing.id] ?: 0)
         val tag = tagRepo.save(Tag(name = name.trim(), color = color, createdBy = userId))
         return tag.toDto(0)
     }
@@ -42,7 +45,7 @@ class TagService(
             .orElseThrow { NoSuchElementException("Tag not found: $tagId") }
         request.name?.let { tag.name = it.trim() }
         request.color?.let { tag.color = it }
-        return tagRepo.save(tag).toDto(0)
+        return tagRepo.save(tag).toDto(usageCounts()[tagId] ?: 0)
     }
 
     @Transactional
@@ -75,10 +78,13 @@ class TagService(
 
     @Transactional
     fun setObjectTags(tagIds: List<Long>, objectType: String, objectId: Long, userId: Long): List<ObjectTagDto> {
-        objectTagRepo.deleteByObjectTypeAndObjectId(objectType, objectId)
-        return tagIds.mapNotNull { tagId ->
+        // Only the difference: Hibernate inserts before it deletes, so writing a kept tag again would break the unique key
+        val current = objectTagRepo.findByObjectTypeAndObjectId(objectType, objectId)
+        objectTagRepo.deleteAll(current.filter { it.tag.id !in tagIds })
+        val kept = current.map { it.tag.id }
+        return tagIds.distinct().mapNotNull { tagId ->
             val tag = tagRepo.findById(tagId).orElse(null) ?: return@mapNotNull null
-            objectTagRepo.save(ObjectTag(tag = tag, objectType = objectType, objectId = objectId, taggedBy = userId))
+            if (tagId !in kept) objectTagRepo.save(ObjectTag(tag = tag, objectType = objectType, objectId = objectId, taggedBy = userId))
             ObjectTagDto(tag.id, tag.name, tag.color)
         }
     }
@@ -92,90 +98,52 @@ class GlobalSearchService(
     private val reportRepo: ReportRepository,
     private val dataSourceRepository: DataSourceRepository,
     private val savedQueryRepo: SavedQueryRepository,
-    private val objectTagRepo: ObjectTagRepository
+    private val objectTagRepo: ObjectTagRepository,
+    private val reportAccess: ReportAccess
 ) {
 
-    fun search(request: SearchRequest): SearchResponse {
+    /** Only what the user may open is found: reports by their shares, the rest by the authorities. */
+    fun search(request: SearchRequest, auth: Authentication): SearchResponse {
         val q = request.query.lowercase().trim()
         if (q.isBlank()) return SearchResponse(emptyList(), 0, request.query)
 
-        val types = request.types?.map { it.uppercase() }
-            ?: listOf("REPORT", "DATASOURCE", "QUERY")
+        val types = request.types?.map { it.uppercase() } ?: listOf("REPORT", "DATASOURCE", "QUERY")
+        fun allowed(type: String, authority: String) = type in types && auth.authorities.any { it.authority == authority }
 
-        val results = mutableListOf<SearchResult>()
-
-        // Search reports
-        if ("REPORT" in types) {
-            reportRepo.findAll().filter { matchesQuery(it.name, it.description, q) }
-                .forEach { r ->
-                    results.add(SearchResult(
-                        objectType = "REPORT",
-                        objectId = r.id,
-                        name = r.name,
-                        description = r.description,
-                        updatedAt = r.updatedAt.atOffset(ZoneOffset.UTC),
-                        relevance = calcRelevance(r.name, r.description, q)
-                    ))
-                }
+        val found = mutableListOf<SearchResult>()
+        if (allowed("REPORT", "REPORT_VIEW")) {
+            reportRepo.findByNameContainingIgnoreCaseOrDescriptionContainingIgnoreCase(q, q)
+                .filter { reportAccess.canOpen(it.id, auth) }
+                .mapTo(found) { result("REPORT", it.id, it.name, it.description, it.updatedAt.atOffset(ZoneOffset.UTC), q) }
+        }
+        if (allowed("DATASOURCE", "DATASOURCE_VIEW")) {
+            dataSourceRepository.findByNameContainingIgnoreCaseOrDescriptionContainingIgnoreCase(q, q)
+                .mapTo(found) { result("DATASOURCE", it.id, it.name, it.description, it.updatedAt, q) }
+        }
+        if (allowed("QUERY", "QUERY_EXECUTE")) {
+            savedQueryRepo.findByNameContainingIgnoreCaseOrDescriptionContainingIgnoreCase(q, q)
+                .mapTo(found) { result("QUERY", it.id, it.name, it.description, it.updatedAt, q) }
         }
 
-        // Search datasources
-        if ("DATASOURCE" in types) {
-            dataSourceRepository.findAll().filter { matchesQuery(it.name, it.description, q) }
-                .forEach { ds ->
-                    results.add(SearchResult(
-                        objectType = "DATASOURCE",
-                        objectId = ds.id,
-                        name = ds.name,
-                        description = ds.description,
-                        updatedAt = ds.updatedAt,
-                        relevance = calcRelevance(ds.name, ds.description, q)
-                    ))
-                }
+        val filtered = if (request.tags.isNullOrEmpty()) found else {
+            val tagged = request.tags.flatMap { objectTagRepo.findByTagId(it) }.map { it.objectType to it.objectId }.toSet()
+            found.filter { (it.objectType to it.objectId) in tagged }
         }
 
-        // Search queries
-        if ("QUERY" in types) {
-            savedQueryRepo.findAll().filter { matchesQuery(it.name, it.description, q) }
-                .forEach { sq ->
-                    results.add(SearchResult(
-                        objectType = "QUERY",
-                        objectId = sq.id,
-                        name = sq.name,
-                        description = sq.description,
-                        updatedAt = sq.updatedAt,
-                        relevance = calcRelevance(sq.name, sq.description, q)
-                    ))
-                }
-        }
-
-        // Filter by tags if specified
-        val filtered = if (!request.tags.isNullOrEmpty()) {
-            val taggedObjects = request.tags.flatMap { tagId -> objectTagRepo.findByTagId(tagId) }
-                .map { "${it.objectType}:${it.objectId}" }
-                .toSet()
-            results.filter { "${it.objectType}:${it.objectId}" in taggedObjects }
-        } else results
-
-        // Enrich with tags
-        val enriched = filtered.map { result ->
-            val tags = objectTagRepo.findByObjectTypeAndObjectId(result.objectType, result.objectId)
-                .map { ObjectTagDto(it.tag.id, it.tag.name, it.tag.color) }
-            result.copy(tags = tags)
-        }
-
-        // Sort by relevance, paginate
-        val sorted = enriched.sortedByDescending { it.relevance }
-        val total = sorted.size
-        val paged = sorted.drop(request.offset).take(request.limit)
-
-        return SearchResponse(paged, total, request.query)
+        val page = filtered.sortedWith(compareByDescending<SearchResult> { it.relevance }.thenBy { it.name.lowercase() })
+            .drop(request.offset.coerceAtLeast(0)).take(request.limit.coerceIn(1, 200))
+            .map { item ->
+                item.copy(tags = objectTagRepo.findByObjectTypeAndObjectId(item.objectType, item.objectId)
+                    .map { ObjectTagDto(it.tag.id, it.tag.name, it.tag.color) })
+            }
+        return SearchResponse(page, filtered.size, request.query)
     }
 
-    private fun matchesQuery(name: String, description: String?, query: String): Boolean {
-        return name.lowercase().contains(query) ||
-               (description?.lowercase()?.contains(query) == true)
-    }
+    private fun result(type: String, id: Long, name: String, description: String?, updatedAt: OffsetDateTime?, q: String) =
+        SearchResult(
+            objectType = type, objectId = id, name = name, description = description,
+            updatedAt = updatedAt, relevance = calcRelevance(name, description, q)
+        )
 
     private fun calcRelevance(name: String, description: String?, query: String): Double {
         var score = 0.0

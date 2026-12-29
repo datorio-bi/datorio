@@ -3,8 +3,10 @@ package com.datorio.datasource
 import com.datorio.model.DataSource
 import com.datorio.model.DataSourceType
 import com.datorio.model.dto.ColumnMeta
+import com.datorio.model.dto.ColumnMetadata
 import com.datorio.model.dto.ConnectionTestResult
 import com.datorio.model.dto.QueryResult
+import com.datorio.model.dto.TableMetadata
 import com.datorio.security.SecretCipher
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
@@ -33,6 +35,9 @@ class ConnectionManager(
     fun getPool(ds: DataSource): HikariDataSource {
         return pools.computeIfAbsent(ds.id) { createPool(ds) }
     }
+
+    /** The pool of a data source that was used since the start or the last change; does not connect. */
+    fun openPool(datasourceId: Long): HikariDataSource? = pools[datasourceId]
 
     /**
      * Test connectivity to a data source.
@@ -76,6 +81,11 @@ class ConnectionManager(
         val pool = getPool(ds)
 
         return pool.connection.use { conn ->
+            // PostgreSQL refuses a write inside a read-only transaction, whatever a function called by the query does
+            if (ds.type == DataSourceType.POSTGRESQL) {
+                conn.isReadOnly = true
+                conn.autoCommit = false
+            }
             conn.createStatement().use { stmt ->
                 stmt.maxRows = limit + 1  // fetch one extra to detect truncation
                 if (queryTimeoutSeconds > 0) stmt.queryTimeout = queryTimeoutSeconds
@@ -92,7 +102,7 @@ class ConnectionManager(
 
                 val rows = mutableListOf<Map<String, Any?>>()
                 var count = 0
-                while (rs.next() && count < limit) {
+                while (count < limit && rs.next()) {
                     val row = mutableMapOf<String, Any?>()
                     columns.forEachIndexed { index, col ->
                         row[col.name] = extractValue(rs, index + 1, col.type)
@@ -101,7 +111,7 @@ class ConnectionManager(
                     count++
                 }
 
-                val truncated = rs.next() // if there's still a row, we hit the limit
+                val truncated = count == limit && rs.next() // if there's still a row, we hit the limit
                 val duration = System.currentTimeMillis() - start
 
                 QueryResult(
@@ -116,46 +126,35 @@ class ConnectionManager(
     }
 
     /**
-     * Retrieve schema metadata: list of tables and their columns.
+     * Tables and views of every schema (a database in ClickHouse) the account may read, with their columns.
+     * One query to the catalog instead of one per table, which took minutes on a database with many tables.
      */
-    fun getSchemaInfo(ds: DataSource): List<TableInfo> {
-        val pool = getPool(ds)
-        return pool.connection.use { conn ->
-            val dbMeta = conn.metaData
-            val tables = mutableListOf<TableInfo>()
-
-            // The ClickHouse driver v2 reports a database as a schema and ignores the catalog
-            val schema = when (ds.type) {
-                DataSourceType.POSTGRESQL -> "public"
-                DataSourceType.CLICKHOUSE -> ds.databaseName.trim().ifBlank { "default" }
-            }
-            // Driver v2 gives a ClickHouse materialized view its own type; driver 0.6 listed it as a VIEW
-            val types = when (ds.type) {
-                DataSourceType.POSTGRESQL -> arrayOf("TABLE", "VIEW")
-                DataSourceType.CLICKHOUSE -> arrayOf("TABLE", "VIEW", "MATERIALIZED VIEW")
-            }
-            val tableRs = dbMeta.getTables(null, schema, "%", types)
-
-            while (tableRs.next()) {
-                val tableName = tableRs.getString("TABLE_NAME")
-                val tableType = tableRs.getString("TABLE_TYPE").let { if (it == "MATERIALIZED VIEW") "VIEW" else it }
-                // With the schema: a table of the same name in another schema or database adds no columns
-                val colRs = dbMeta.getColumns(null, schema, tableName, "%")
-                val cols = mutableListOf<ColumnInfo>()
-                while (colRs.next()) {
-                    cols.add(
-                        ColumnInfo(
-                            name = colRs.getString("COLUMN_NAME"),
-                            type = colRs.getString("TYPE_NAME"),
-                            nullable = colRs.getInt("NULLABLE") != java.sql.DatabaseMetaData.columnNoNulls
-                        )
-                    )
-                }
-                tables.add(TableInfo(name = tableName, type = tableType, columns = cols))
-            }
-            tables
+    fun readCatalog(ds: DataSource): List<TableMetadata> {
+        val sql = when (ds.type) {
+            DataSourceType.POSTGRESQL -> POSTGRES_CATALOG
+            DataSourceType.CLICKHOUSE -> CLICKHOUSE_CATALOG
         }
+        val tables = LinkedHashMap<Pair<String, String>, TableMetadata>()
+        val columns = HashMap<Pair<String, String>, MutableList<ColumnMetadata>>()
+        for (row in executeQuery(ds, sql, MAX_CATALOG_COLUMNS).rows) {
+            val key = row["schema_name"].toString() to row["table_name"].toString()
+            val type = row["column_type"].toString()
+            if (key !in tables) {
+                tables[key] = TableMetadata(
+                    schema = key.first, name = key.second, type = if (isTrue(row["is_view"])) "VIEW" else "TABLE",
+                    columns = columns.getOrPut(key) { mutableListOf() },
+                    rowCountEstimate = row["row_count"]?.toString()?.toLongOrNull()?.takeIf { it >= 0 }
+                )
+            }
+            columns.getValue(key) += ColumnMetadata(
+                name = row["column_name"].toString(), type = type, nullable = isTrue(row["nullable"]),
+                isPrimaryKey = isTrue(row["is_pk"]), comment = row["comment"]?.toString()?.ifBlank { null }
+            )
+        }
+        return tables.values.toList()
     }
+
+    private fun isTrue(value: Any?): Boolean = value?.toString()?.lowercase() in setOf("1", "true", "t")
 
     /**
      * Remove and close a connection pool (when datasource is deleted/updated).
@@ -194,13 +193,47 @@ class ConnectionManager(
         return try {
             // The ClickHouse driver v2 prints a tuple, alone or inside an array or a map, as a Java array
             // reference; it is formatted here the way driver 0.6 printed it: [1, a]
-            if (typeName.contains("Tuple(")) formatNested(rs.getObject(index)) else rs.getString(index)
+            if (typeName.contains("Tuple(")) formatNested(rs.getObject(index))
+            else rs.getString(index)?.let { if (typeName.contains("float", ignoreCase = true)) plainNumber(it) else it }
         } catch (e: Exception) {
             try { rs.getObject(index)?.toString() } catch (_: Exception) { null }
         }
     }
 
     companion object {
+        private const val MAX_CATALOG_COLUMNS = 200_000
+
+        private val CLICKHOUSE_CATALOG = """
+            SELECT c.database AS schema_name, c.table AS table_name, c.name AS column_name, c.type AS column_type,
+                   toUInt8(position(c.type, 'Nullable(') > 0) AS nullable, c.is_in_primary_key AS is_pk, c.comment AS comment,
+                   toUInt8(endsWith(t.engine, 'View')) AS is_view, t.total_rows AS row_count
+            FROM system.columns AS c
+            INNER JOIN system.tables AS t ON t.database = c.database AND t.name = c.table
+            WHERE c.database NOT IN ('system', 'INFORMATION_SCHEMA', 'information_schema') AND NOT startsWith(c.table, '.inner')
+            ORDER BY c.database, c.table, c.position
+        """.trimIndent()
+
+        private val POSTGRES_CATALOG = """
+            SELECT n.nspname AS schema_name, c.relname AS table_name, a.attname AS column_name, t.typname AS column_type,
+                   NOT a.attnotnull AS nullable, col_description(c.oid, a.attnum) AS comment,
+                   EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indisprimary AND a.attnum = ANY (i.indkey)) AS is_pk,
+                   c.relkind IN ('v', 'm') AS is_view, CASE WHEN c.relkind IN ('r', 'p', 'm') THEN c.reltuples::bigint END AS row_count
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+            JOIN pg_type t ON t.oid = a.atttypid
+            WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+              AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT')
+            ORDER BY n.nspname, c.relname, a.attnum
+        """.trimIndent()
+        private val EXPONENT = Regex("-?\\d+(\\.\\d+)?[eE]([+-]?\\d{1,2})")
+
+        /** The drivers print large and small floats as 1.0012792E7 or 1e-05; a report needs 10012792 and 0.00001. */
+        fun plainNumber(text: String): String {
+            val exponent = EXPONENT.matchEntire(text)?.groupValues?.get(2)?.toInt() ?: return text
+            return if (exponent in -20..20) text.toBigDecimal().stripTrailingZeros().toPlainString() else text
+        }
+
         /**
          * A tuple or an array as [a, b] (nulls as null, nested values the same way), a map as {k=v},
          * a date and time without the zone as driver 0.6 gave it: 2026-12-02T10:15:30.
@@ -246,3 +279,4 @@ data class ColumnInfo(
     val type: String,
     val nullable: Boolean
 )
+

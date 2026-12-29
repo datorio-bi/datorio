@@ -61,7 +61,9 @@ data class DashboardActionRequest(
     val targetField: String? = null,
     val targetReportId: Long? = null,
     val urlTemplate: String? = null,
-    val config: Map<String, Any?> = emptyMap()
+    val config: Map<String, Any?> = emptyMap(),
+    val isActive: Boolean? = null,      // null = as it is, active for a new action
+    val sortOrder: Int? = null
 )
 
 data class DashboardActionResponse(
@@ -91,7 +93,8 @@ data class VisibilityRuleRequest(
     val ruleType: String = "PARAMETER",
     val parameterName: String? = null,
     val operator: String = "EQ",
-    val expectedValue: String? = null
+    val expectedValue: String? = null,
+    val isActive: Boolean? = null
 )
 
 data class VisibilityRuleResponse(

@@ -124,41 +124,6 @@ data class QueryVersion(
 )
 
 // ════════════════════════════════════════════════════
-//  Schema Metadata Cache
-// ════════════════════════════════════════════════════
-
-@Entity
-@Table(name = "dl_schema_cache")
-data class SchemaCache(
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    val id: Long = 0,
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "datasource_id", nullable = false)
-    val datasource: DataSource,
-
-    @Column(name = "schema_name", length = 200)
-    val schemaName: String? = null,
-
-    @Column(name = "table_name", nullable = false, length = 200)
-    val tableName: String,
-
-    @Column(name = "table_type", length = 50)
-    val tableType: String? = null,
-
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "columns_json", columnDefinition = "jsonb", nullable = false)
-    var columnsJson: List<Map<String, Any>> = emptyList(),
-
-    @Column(name = "row_count_est")
-    var rowCountEst: Long? = null,
-
-    @Column(name = "cached_at", nullable = false)
-    var cachedAt: OffsetDateTime = OffsetDateTime.now()
-)
-
-// ════════════════════════════════════════════════════
 //  Query Execution Log
 // ════════════════════════════════════════════════════
 

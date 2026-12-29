@@ -1,73 +1,32 @@
-type DesignerParameterLike = {
-  name: string
-  paramType?: string
-  defaultValue?: string
-}
+import type { ReportParameter } from '@/types'
+import { extractSqlParams } from '@/components/sql/sqlText'
+import { defaultValueOf, rangeValues } from './reportParams'
 
-function resolveDynamicDefault(rawValue?: string): string {
-  const raw = (rawValue || '').trim()
-  if (!raw) return ''
-  const token = raw.toLowerCase()
-  const now = new Date()
-  const toDate = (d: Date) => d.toISOString().slice(0, 10)
+type ParameterLike = Pick<ReportParameter, 'name' | 'paramType' | 'defaultValue'>
 
-  if (token === 'today' || token === '__today__' || token === '${today}') return toDate(now)
-  if (token === 'start_of_year' || token === '__start_of_year__' || token === '${start_of_year}') {
-    return toDate(new Date(now.getFullYear(), 0, 1))
-  }
-  if (token === 'start_of_month' || token === '__start_of_month__' || token === '${start_of_month}') {
-    return toDate(new Date(now.getFullYear(), now.getMonth(), 1))
-  }
-  if (token === 'end_of_year' || token === '__end_of_year__' || token === '${end_of_year}') {
-    return toDate(new Date(now.getFullYear(), 11, 31))
-  }
-
-  return raw
-}
-
-export function buildDesignerParameterValues(
-  parameters: DesignerParameterLike[],
-): Record<string, unknown> {
+/** Default values of the filters as the viewer sends them when a report is opened */
+export function designerParameterValues(parameters: ParameterLike[]): Record<string, unknown> {
   const values: Record<string, unknown> = {}
-
-  parameters.forEach((p) => {
-    const key = (p.name || '').trim()
-    if (!key) return
-    const resolved = resolveDynamicDefault(p.defaultValue)
-    if (!resolved) {
-      // Keep parameter key present to avoid backend "missing required parameter"
-      // during design-time metadata loading.
-      values[key] = null
-      return
-    }
-
-    switch ((p.paramType || '').toUpperCase()) {
-      case 'NUMBER':
-        values[key] = Number(resolved)
-        break
-      case 'BOOLEAN':
-        values[key] = resolved === 'true'
-        break
-      default:
-        values[key] = resolved
-    }
-  })
-
+  for (const parameter of parameters) {
+    const p = { ...parameter, name: parameter.name.trim(), isRequired: false }
+    if (!p.name) continue
+    const value = defaultValueOf(p)
+    if (p.paramType === 'DATE_RANGE') Object.assign(values, rangeValues(p, value))
+    else if (value === '') values[p.name] = ''
+    else if (p.paramType === 'NUMBER') values[p.name] = Number.isNaN(Number(value)) ? value : Number(value)
+    else if (p.paramType === 'BOOLEAN') values[p.name] = value === 'true'
+    else values[p.name] = value
+  }
   return values
 }
 
-export function mergeSqlParameterKeys(
-  sql: string,
-  values: Record<string, unknown>,
+/** Values for the parameters of one query: the mapping of the widget first, null for a name without a filter */
+export function queryParameterValues(
+  sql: string, parameters: ParameterLike[], mapping: Record<string, string> = {},
 ): Record<string, unknown> {
-  if (!sql?.trim()) return values
-  const next = { ...values }
-  const re = /(^|[^:]):([a-zA-Z_][a-zA-Z0-9_]*)/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(sql)) !== null) {
-    const name = (m[2] || '').trim()
-    if (!name) continue
-    if (!(name in next)) next[name] = null
-  }
-  return next
+  const all = designerParameterValues(parameters)
+  return Object.fromEntries(extractSqlParams(sql).map(name => {
+    const source = mapping[name]
+    return [name, (source !== undefined && source in all ? all[source] : all[name]) ?? null]
+  }))
 }

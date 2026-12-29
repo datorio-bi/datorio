@@ -2,7 +2,7 @@ import api from './client'
 import type {
   CalcField, CalcFieldCreateRequest, CalcFieldUpdateRequest,
   DataAlert, AlertCreateRequest, AlertUpdateRequest, AlertCheckResult, AlertEvent,
-  BookmarkItem, BookmarkCreateRequest, BookmarkUpdateRequest,
+  BookmarkItem, BookmarkCreateRequest, BookmarkUpdateRequest, Schedule,
 } from '@/types'
 
 export const calcFieldApi = {
@@ -32,8 +32,9 @@ export const alertApi = {
   listForReport: (reportId: number) =>
     api.get<DataAlert[]>(`/alerts/report/${reportId}`).then(r => r.data),
 
-  listActive: () =>
-    api.get<DataAlert[]>('/alerts/active').then(r => r.data),
+  // Paused alerts included
+  listAll: () =>
+    api.get<DataAlert[]>('/alerts').then(r => r.data),
 
   update: (id: number, data: AlertUpdateRequest) =>
     api.put<DataAlert>(`/alerts/${id}`, data).then(r => r.data),
@@ -47,8 +48,37 @@ export const alertApi = {
   checkAll: () =>
     api.post<AlertCheckResult[]>('/alerts/check-all').then(r => r.data),
 
-  getEvents: (id: number, page?: number) =>
-    api.get<AlertEvent[]>(`/alerts/${id}/events`, { params: { page } }).then(r => r.data),
+  getEvents: (id: number, page = 0, size = 20) =>
+    api.get<AlertEvent[]>(`/alerts/${id}/events`, { params: { page, size } }).then(r => r.data),
+}
+
+export interface ScheduleSaveRequest {
+  cronExpression: string
+  // JSON texts: an object of values and an array of addresses
+  parameters: string
+  recipients: string
+  outputFormat: string
+}
+
+export const scheduleAdminApi = {
+  // Paused schedules included
+  listAll: () =>
+    api.get<Schedule[]>('/schedules', { params: { includePaused: true } }).then(r => r.data),
+
+  create: (data: ScheduleSaveRequest & { reportId: number }) =>
+    api.post<Schedule>('/schedules', data).then(r => r.data),
+
+  update: (id: number, data: Partial<ScheduleSaveRequest> & { isActive?: boolean }) =>
+    api.put<Schedule>(`/schedules/${id}`, data).then(r => r.data),
+
+  preview: (cron: string) =>
+    api.get<{ timeZone: string; nextRuns: string[] }>('/schedules/preview', { params: { cron } }).then(r => r.data),
+
+  execute: (id: number) =>
+    api.post<{ snapshotId: number; status: string; executionMs: number }>(`/schedules/${id}/execute`).then(r => r.data),
+
+  delete: (id: number) =>
+    api.delete(`/schedules/${id}`),
 }
 
 export const bookmarkApi = {

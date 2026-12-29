@@ -4,8 +4,10 @@ import com.datorio.model.*
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Transactional
 
 @Repository
 interface ReportRepository : JpaRepository<Report, Long> {
@@ -28,6 +30,8 @@ interface ReportRepository : JpaRepository<Report, Long> {
 
     @Query("SELECT r FROM Report r WHERE LOWER(r.name) LIKE LOWER(CONCAT('%', :term, '%'))")
     fun searchByName(term: String, pageable: Pageable): Page<Report>
+
+    fun findByNameContainingIgnoreCaseOrDescriptionContainingIgnoreCase(name: String, description: String): List<Report>
 
     @Query("""
         SELECT r FROM Report r
@@ -98,6 +102,14 @@ interface ReportParameterRepository : JpaRepository<ReportParameter, Long> {
 @Repository
 interface ReportWidgetRepository : JpaRepository<ReportWidget, Long> {
 
+    @Query("SELECT w.id FROM ReportWidget w WHERE w.report.id = :reportId")
+    fun findIdsByReport(reportId: Long): List<Long>
+
+    fun countByDatasourceId(datasourceId: Long): Long
+
+    @Query("SELECT w.report.id FROM ReportWidget w WHERE w.id = :widgetId")
+    fun findReportId(widgetId: Long): Long?
+
     fun findByReportIdOrderBySortOrder(reportId: Long): List<ReportWidget>
 
     fun findByQueryId(queryId: Long): List<ReportWidget>
@@ -126,6 +138,12 @@ interface ReportScheduleRepository : JpaRepository<ReportSchedule, Long> {
 
     @Query("SELECT s FROM ReportSchedule s WHERE s.isActive = true ORDER BY s.updatedAt ASC")
     fun findActiveSchedules(): List<ReportSchedule>
+
+    // Only the run state: the schedule may have been edited while the report was running
+    @Transactional
+    @Modifying
+    @Query("UPDATE ReportSchedule s SET s.lastRunAt = :at, s.lastStatus = :status, s.lastError = :error WHERE s.id = :id")
+    fun saveRun(id: Long, at: java.time.Instant, status: ScheduleStatus, error: String?)
 }
 
 @Repository
