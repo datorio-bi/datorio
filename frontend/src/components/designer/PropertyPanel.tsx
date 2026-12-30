@@ -85,7 +85,7 @@ function WidgetSettings({ widget, onOpenFilter }: { widget: DesignerWidget; onOp
         {type === 'TEXT' && <TextContent {...props} />}
         {DATA_WIDGETS.has(type) && <DataSettings widget={widget} preview={preview} />}
         {type === 'CHART' && <ChartSettings {...props} />}
-        {type === 'TABLE' && <TableSettings {...props} />}
+        {type === 'TABLE' && <TableSettings {...props} preview={preview} />}
         {type === 'KPI' && <KpiSettings {...props} />}
         {type === 'TEXT' && <TextLook {...props} />}
         {type === 'FILTER' && <PageFilterSettings {...props} />}

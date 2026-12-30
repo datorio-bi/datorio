@@ -236,7 +236,7 @@ function Cell({ value, strong }: { value: unknown; strong?: boolean }) {
   const text = value === null || value === undefined ? null : typeof value === 'object' ? JSON.stringify(value) : String(value)
   const number = toFiniteNumber(value)
   // Rounded for the eye only, the exact value is in the tooltip
-  const short = number !== null && /\.\d{5,}/.test(text!) ? formatNumber(number, 4) : text
+  const short = number !== null && /\.\d/.test(text!) ? formatNumber(number, 4) : text
   return (
     <td title={text ?? undefined} className={clsx('px-3 py-1 max-w-56 truncate', number !== null && 'text-right tabular-nums', strong ? 'bg-brand-50/50 dark:bg-brand-900/10 text-slate-800 dark:text-white' : 'text-slate-600 dark:text-slate-300')}>
       {short ?? <span className="text-slate-300 dark:text-slate-600">null</span>}
