@@ -19,7 +19,7 @@ class ExampleReportsTest {
     fun `example reports match the import format and use only their own parameters`() {
         val mapper = jacksonObjectMapper()
         val files = Files.list(reports).use { s -> s.filter { it.toString().endsWith(".json") }.sorted().toList() }
-        assertEquals(3, files.size)
+        assertEquals(4, files.size)
         files.forEach { file ->
             val config = mapper.readValue<ReportExportConfig>(file.toFile())
             val names = config.parameters.map { it.name }.toSet()

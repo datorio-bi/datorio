@@ -7,10 +7,10 @@
    widget a drill-replace shows returns rows for the first value of the chart it replaces.
 
 With the argument "datorio" it checks the application after examples/load_examples.py instead: the
-report list loads, the three example reports render without widget errors, the calculated field of the
-Regions table is there, what the ClickHouse JDBC driver gives Datorio is what it gave before (see
-check_clickhouse_driver), and the button of the Airflow job example starts the DAG through Datorio and
-the run succeeds.
+report list loads, the example reports render without widget errors, the calculated fields of the Regions
+table and of the report "Calculated fields" have the expected values, what the ClickHouse JDBC driver gives
+Datorio is what it gave before (see check_clickhouse_driver), and the button of the Airflow job example
+starts the DAG through Datorio and the run succeeds.
 """
 import base64
 import datetime
@@ -170,6 +170,8 @@ def check_datorio():
             shares = [float(r['Share, %']) for r in regions['rows']]
             print('calculated shares of the regions', shares)
             assert regions['columns'][-1] == 'Share, %' and abs(sum(shares) - 100) < 1e-6, regions
+        if name == 'Calculated fields':
+            check_calculated_fields({w.get('title'): w.get('data') for w in result['widgets']})
 
     check_clickhouse_driver(auth)
 
@@ -187,6 +189,44 @@ def check_datorio():
                   300)
     print('button run', run['runId'], status['state'], status['doneTasks'], '/', status['totalTasks'])
     assert status['state'] == 'success', status
+
+
+def check_calculated_fields(data):
+    """The columns made by the formulas of the example report against the same numbers counted here."""
+    months = data['Months']['rows']
+    total = 0.0
+    for i, row in enumerate(months):
+        revenue, average = float(row['Revenue']), float(row['Average order *'])
+        total += revenue
+        assert abs(average - revenue / int(row['Orders'])) < 0.01, row
+        assert abs(float(row['Total so far *']) - total) < 0.01, row
+        assert row['Target *'] == ('reached' if average >= 235 else 'below'), row
+        if i:
+            change = (revenue / float(months[i - 1]['Revenue']) - 1) * 100
+            assert abs(float(row['Change, % *']) - change) < 1e-6, row
+        else:
+            assert row.get('Change, % *') is None, row
+    # The total by formula is the average of the period, not a sum of the monthly averages
+    period = total / sum(int(r['Orders']) for r in months)
+    assert abs(float(data['Months']['fieldTotals']['Average order *']) - period) < 0.01, data['Months']['fieldTotals']
+
+    products = data['Products']['rows']
+    for category in {r['Category'] for r in products}:
+        own = [r for r in products if r['Category'] == category]
+        assert abs(sum(float(r['Share, % *']) for r in own) - 100) < 1e-6, own
+        assert [int(r['Place *']) for r in own] == list(range(1, len(own) + 1)), own
+    assert ''.join(sorted(r['Group *'] for r in products)) == ''.join(r['Group *'] for r in products), products
+
+    weeks = data['Revenue by week and its average of four weeks']['rows']
+    for i, row in enumerate(weeks):
+        year, week, _ = datetime.date.fromisoformat(row['Monday']).isocalendar()
+        assert row['Week *'] == f'{year % 100:02d}W{week:02d}', row
+        if i < 3:
+            assert row.get('Average of 4 weeks *') is None, row
+        else:
+            average = sum(float(r['Revenue']) for r in weeks[i - 3:i + 1]) / 4
+            assert abs(float(row['Average of 4 weeks *']) - average) < 0.01, row
+    print(f'calculated fields: {len(months)} months, {len(products)} products, {len(weeks)} weeks')
 
 
 # Values of the ClickHouse driver v2 that Datorio formats itself (a tuple as [1, a], a date and time inside it

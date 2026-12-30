@@ -44,6 +44,11 @@ FORMAT_DATE([date], 'GG"W"WW')
 IF([date] BETWEEN :date_from AND :date_to, [sales], 0)
 ```
 
+The example report **Calculated fields** ([`examples/reports/calculated-fields.json`](../examples/reports/calculated-fields.json), see
+[Load the examples](../README.md#load-the-examples)) uses such formulas in two tables and a chart:
+
+![The example report: revenue by week with its moving average, months with a running total and a target, products with shares and places](images/calculated-fields.png)
+
 Rules of the calculation:
 
 - Arithmetic is exact, without the errors of floating point numbers.

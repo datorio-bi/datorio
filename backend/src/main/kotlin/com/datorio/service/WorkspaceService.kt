@@ -66,16 +66,7 @@ class WorkspaceService(
 
     @Transactional
     fun trackView(userId: Long, objectType: String, objectId: Long) {
-        val existing = recentItemRepo.findByUserIdAndObjectTypeAndObjectId(userId, objectType, objectId)
-        if (existing != null) {
-            existing.viewedAt = OffsetDateTime.now()
-            existing.viewCount += 1
-            recentItemRepo.save(existing)
-        } else {
-            recentItemRepo.save(
-                RecentItem(userId = userId, objectType = objectType, objectId = objectId)
-            )
-        }
+        recentItemRepo.track(userId, objectType, objectId)
     }
 
     fun getRecentItems(userId: Long, auth: Authentication, limit: Int = 20): List<RecentItemDto> {
