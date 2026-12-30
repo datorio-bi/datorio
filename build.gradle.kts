@@ -8,7 +8,7 @@ plugins {
 
 allprojects {
     group = "com.datorio"
-    version = "1.1.0"
+    version = "1.2.0"
 
     repositories {
         // A mirror of Maven Central instead of Central, when MAVEN_MIRROR is set (see settings.gradle.kts)

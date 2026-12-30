@@ -83,6 +83,10 @@ A calculated field of a table: the formula, the functions and the result on the 
 
 ![The formula editor: the name and the formula of the field, the list of functions and the calculated values with their total](docs/images/formula-editor.png)
 
+The example report **Calculated fields**: every column marked with * is made by a formula, the target is a filter of the report:
+
+![Revenue by week with its average of four weeks, a table of months with the average order, the change, the running total and the target, and a table of products with shares, places and groups](docs/images/calculated-fields.png)
+
 ## Quick start
 
 ### Try it in the browser
@@ -118,6 +122,7 @@ The script waits for Datorio and creates:
 
 - the ClickHouse data source "Sample ClickHouse" for the sample tables;
 - the reports **Sales overview** (KPIs against the previous year, revenue by month, region and category, top products) and **Website analytics** (sessions by week and device, traffic sources, landing pages, a purchase funnel, countries); in Sales overview, click a region or a category on its chart to open the region by month or the products of the category in place of the chart, and **Back** to return; click a row in a table to filter the whole report by it;
+- the report **Calculated fields**: a share of a group, a change against the previous month, a running total, a rank, a moving average and a comparison with a target, all made by formulas; open it in the designer to see and change them;
 - the report **Airflow job example**, see [Try it with the example](#try-it-with-the-example);
 - the import source "Sample sales from Excel": upload [`examples/sales_2026_01.xlsx`](examples/sales_2026_01.xlsx) with it on the **Upload** tab of **Data Import** to add the January 2026 orders to `sample.sales`, then set the period of **Sales overview** to end in 2026 to see them.
 
@@ -125,7 +130,7 @@ It reads `ADMIN_USER`, `ADMIN_PASSWORD`, `APP_PORT` and `CH_PASSWORD` from `.env
 
 The API documentation is at http://localhost:8080/api/docs/swagger.
 
-A ready image of the `main` branch is published as `ghcr.io/datorio-bi/datorio:latest`, and each release as its version, for example `ghcr.io/datorio-bi/datorio:1.1.0`.
+A ready image of the `main` branch is published as `ghcr.io/datorio-bi/datorio:latest`, and each release as its version, for example `ghcr.io/datorio-bi/datorio:1.2.0`.
 
 ## Connect Apache Airflow
 

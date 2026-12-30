@@ -1,0 +1,138 @@
+{
+  "formatVersion": 2,
+  "name": "Calculated fields",
+  "description": "Columns made by formulas: a share of a group, a change against the previous month, a running total, a rank, a moving average and a comparison with a target.",
+  "reportType": "STANDARD",
+  "layout": "{\"filterPanel\": {\"position\": \"top\", \"collapsed\": false}}",
+  "settings": "{}",
+  "category": "Examples",
+  "parameters": [
+    {
+      "name": "date_from",
+      "label": "From",
+      "paramType": "DATE",
+      "defaultValue": "2025-01-01",
+      "isRequired": true,
+      "sortOrder": 0,
+      "config": "{}"
+    },
+    {
+      "name": "date_to",
+      "label": "To",
+      "paramType": "DATE",
+      "defaultValue": "2025-12-31",
+      "isRequired": true,
+      "sortOrder": 1,
+      "config": "{}"
+    },
+    {
+      "name": "target",
+      "label": "Target of the average order, $",
+      "paramType": "NUMBER",
+      "defaultValue": "235",
+      "isRequired": true,
+      "sortOrder": 2,
+      "config": "{}"
+    }
+  ],
+  "widgets": [
+    {
+      "widgetType": "TEXT",
+      "title": null,
+      "body": "<p style=\"margin:0;font-size:13px;color:#475569;\">Every column marked with * is a calculated field: the query does not have it, a formula in the settings of the widget makes it. Open the report in the designer, select a table or a chart and look at <b>Calculated fields</b> to see, change or copy the formulas. The target filter is used by a formula, not by a query.</p>",
+      "rawSql": null,
+      "chartConfig": "{}",
+      "position": "{\"x\": 0, \"y\": 0, \"w\": 24, \"h\": 1}",
+      "style": "{}",
+      "paramMapping": "{\"none\": \"none\"}",
+      "sortOrder": 0,
+      "isVisible": true
+    },
+    {
+      "widgetType": "CHART",
+      "title": "Revenue by week and its average of four weeks",
+      "body": null,
+      "rawSql": "SELECT\n    toMonday(sale_date) AS `Monday`,\n    round(sum(total_amount), 2) AS `Revenue`\nFROM sample.sales\nWHERE sale_date BETWEEN toDate(:date_from) AND toDate(:date_to)\n  AND toMonday(sale_date) >= toDate(:date_from)\n  AND toMonday(sale_date) + 6 <= toDate(:date_to)\nGROUP BY `Monday`\nORDER BY `Monday`",
+      "chartConfig": "{\"type\": \"bar\", \"categoryField\": \"Week *\", \"valueFields\": [\"Revenue\"], \"nullHandling\": \"gap\", \"showLegend\": true, \"legendPosition\": \"bottom\", \"yAxisFormat\": \"currency\", \"yAxisCurrency\": \"USD\", \"yAxisDecimals\": 0, \"description\": \"Full weeks of the period, from Monday to Sunday, with the ISO year and week number.\", \"calculatedFields\": [{\"name\": \"Week *\", \"formula\": \"FORMAT_DATE([Monday], 'GG\\\"W\\\"WW')\"}, {\"name\": \"Average of 4 weeks *\", \"formula\": \"IF(ROW_NUMBER() >= 4, MOVING_AVG([Revenue], 4))\"}]}",
+      "position": "{\"x\": 0, \"y\": 1, \"w\": 24, \"h\": 5}",
+      "style": "{}",
+      "paramMapping": "{\"date_from\": \"date_from\", \"date_to\": \"date_to\"}",
+      "sortOrder": 1,
+      "isVisible": true,
+      "layers": [
+        {
+          "name": "Revenue",
+          "label": "Revenue",
+          "chartType": "bar",
+          "axis": "left",
+          "opacity": 1.0,
+          "isVisible": true,
+          "sortOrder": 0,
+          "seriesConfig": "{}",
+          "valueField": "Revenue"
+        },
+        {
+          "name": "Average of 4 weeks *",
+          "label": "Average of 4 weeks *",
+          "chartType": "line",
+          "axis": "left",
+          "opacity": 1.0,
+          "isVisible": true,
+          "sortOrder": 1,
+          "seriesConfig": "{\"smooth\": false}",
+          "valueField": "Average of 4 weeks *"
+        }
+      ]
+    },
+    {
+      "widgetType": "TABLE",
+      "title": "Months",
+      "body": null,
+      "rawSql": "SELECT\n    formatDateTime(toStartOfMonth(sale_date), '%Y-%m') AS `Month`,\n    count() AS `Orders`,\n    round(sum(total_amount), 2) AS `Revenue`\nFROM sample.sales\nWHERE sale_date BETWEEN toDate(:date_from) AND toDate(:date_to)\nGROUP BY `Month`\nORDER BY `Month`",
+      "chartConfig": "{\"tableDensity\": \"compact\", \"nullText\": \"\", \"showTotals\": true, \"totalsAggregation\": \"SUM\", \"totalsPerColumn\": {\"Average order *\": \"FORMULA\", \"Change, % *\": \"NONE\", \"Total so far *\": \"NONE\", \"Target *\": \"NONE\"}, \"columnNumberFormats\": {\"Orders\": {\"decimals\": 0}, \"Revenue\": {\"decimals\": 0, \"prefix\": \"$\"}, \"Average order *\": {\"decimals\": 2, \"prefix\": \"$\"}, \"Change, % *\": {\"decimals\": 1}, \"Total so far *\": {\"decimals\": 0, \"prefix\": \"$\"}}, \"description\": \"The change is against the previous row, the target is the value of the filter. The total of the average order is the revenue of the period divided by its orders.\", \"calculatedFields\": [{\"name\": \"Average order *\", \"formula\": \"ROUND([Revenue] / [Orders], 2)\"}, {\"name\": \"Change, % *\", \"formula\": \"([Revenue] / PREVIOUS([Revenue]) - 1) * 100\"}, {\"name\": \"Total so far *\", \"formula\": \"RUNNING_SUM([Revenue])\"}, {\"name\": \"Target *\", \"formula\": \"IF([Average order *] >= :target, 'reached', 'below')\"}]}",
+      "position": "{\"x\": 0, \"y\": 6, \"w\": 13, \"h\": 6}",
+      "style": "{}",
+      "paramMapping": "{\"date_from\": \"date_from\", \"date_to\": \"date_to\", \"target\": \"target\"}",
+      "sortOrder": 2,
+      "isVisible": true
+    },
+    {
+      "widgetType": "TABLE",
+      "title": "Products",
+      "body": null,
+      "rawSql": "SELECT\n    category AS `Category`,\n    product_name AS `Product`,\n    round(sum(total_amount), 2) AS `Revenue`\nFROM sample.sales\nWHERE sale_date BETWEEN toDate(:date_from) AND toDate(:date_to)\nGROUP BY category, product_name\nORDER BY `Revenue` DESC",
+      "chartConfig": "{\"tableDensity\": \"compact\", \"columnFormatters\": {\"Share, % *\": {\"type\": \"bar\"}}, \"columnNumberFormats\": {\"Revenue\": {\"decimals\": 0, \"prefix\": \"$\"}, \"Share, % *\": {\"decimals\": 1}, \"Place *\": {\"decimals\": 0}}, \"description\": \"The share and the place are within the category. Group A makes the first 80% of the revenue, B the next 15%, C the rest.\", \"calculatedFields\": [{\"name\": \"Share, % *\", \"formula\": \"[Revenue] / SUM([Revenue] BY [Category]) * 100\"}, {\"name\": \"Place *\", \"formula\": \"RANK([Revenue] BY [Category])\"}, {\"name\": \"Group *\", \"formula\": \"CASE\\n  WHEN RUNNING_SUM([Revenue]) - [Revenue] < SUM([Revenue]) * 0.8 THEN 'A'\\n  WHEN RUNNING_SUM([Revenue]) - [Revenue] < SUM([Revenue]) * 0.95 THEN 'B'\\n  ELSE 'C'\\nEND\"}]}",
+      "position": "{\"x\": 13, \"y\": 6, \"w\": 11, \"h\": 6}",
+      "style": "{}",
+      "paramMapping": "{\"date_from\": \"date_from\", \"date_to\": \"date_to\"}",
+      "sortOrder": 3,
+      "isVisible": true
+    }
+  ],
+  "containers": [],
+  "parameterControls": [
+    {
+      "parameterName": "date_from",
+      "controlType": "DATE_PICKER",
+      "datasourceId": null,
+      "optionsQuery": null,
+      "sliderMin": null,
+      "sliderMax": null,
+      "sliderStep": 1.0,
+      "config": "{}",
+      "sortOrder": 0
+    },
+    {
+      "parameterName": "date_to",
+      "controlType": "DATE_PICKER",
+      "datasourceId": null,
+      "optionsQuery": null,
+      "sliderMin": null,
+      "sliderMax": null,
+      "sliderStep": 1.0,
+      "config": "{}",
+      "sortOrder": 1
+    }
+  ],
+  "actions": []
+}
