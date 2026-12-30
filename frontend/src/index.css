@@ -88,7 +88,12 @@
     @apply bg-transparent;
   }
   ::-webkit-scrollbar-thumb {
-    @apply bg-slate-300 dark:bg-slate-600 rounded-full;
+    @apply bg-slate-300 rounded-full;
+  }
+  /* Not dark: in the rule above: the variant puts :is() after the pseudo-element, which matches nothing */
+  .dark::-webkit-scrollbar-thumb,
+  .dark ::-webkit-scrollbar-thumb {
+    @apply bg-slate-600;
   }
 }
 
