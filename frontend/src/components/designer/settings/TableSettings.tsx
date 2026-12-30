@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, Eye, EyeOff, SquareFunction, X } from 'lucide-react'
+import { ChevronDown, Eye, EyeOff, Pencil, SquareFunction, X } from 'lucide-react'
 import clsx from 'clsx'
+import type { CalculatedField } from '@/api/calculatedFields'
 import { calculatedFieldsOf } from '@/components/formula/formulaText'
 import { useDesignerStore } from '@/store/useDesignerStore'
+import type { Preview } from '../previewStore'
 import {
   AddButton, ColorButton, ColorStops, ColumnSelect, NumberField, Row, Section, Segmented, Select, SortableList, Toggle, ValueColors, iconButton,
 } from '../ui'
+import FieldEditor from './FieldEditor'
 import { ColorMode, TextInput, digits, distinct, names, num, str, useConfig, type Config, type SettingsProps } from './shared'
 
 type Formatter = Config & { type: string }
@@ -28,10 +31,11 @@ const withColumn = (all: unknown, column: string, value: unknown): Config | unde
 }
 
 /** Settings of a table: its columns with their formats, the rows, the totals and the clicks */
-export default function TableSettings({ widget, columns, rows }: SettingsProps) {
+export default function TableSettings({ widget, columns, rows, preview }: SettingsProps & { preview: Preview | undefined }) {
   const { t } = useTranslation()
   const { cc, set } = useConfig(widget)
   const [open, setOpen] = useState<string | null>(null)
+  const [editing, setEditing] = useState<CalculatedField | null>(null)
 
   const chosen = Array.isArray(cc.visibleColumns) ? names(cc.visibleColumns) : null
   const visible = chosen ?? columns
@@ -40,7 +44,7 @@ export default function TableSettings({ widget, columns, rows }: SettingsProps) 
   const show = (next: string[]) => set({ visibleColumns: next.length === columns.length && next.every((c, i) => c === columns[i]) ? undefined : next })
   const missing = visible.filter(c => columns.length > 0 && !columns.includes(c))
   const colorBy = str(cc.rowColorBy) || undefined
-  const calculated = new Set(calculatedFieldsOf(cc).map(f => f.name))
+  const calculated = new Map(calculatedFieldsOf(cc).map(f => [f.name, f]))
 
   return (
     <>
@@ -81,7 +85,7 @@ export default function TableSettings({ widget, columns, rows }: SettingsProps) 
                       {shown ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
                     </button>
                   </div>
-                  {open === column && <ColumnSettings column={column} calculated={calculated.has(column)} cc={cc} set={set} />}
+                  {open === column && <ColumnSettings column={column} field={calculated.get(column)} cc={cc} set={set} onEdit={preview?.base ? setEditing : undefined} />}
                 </div>
               )
             }}
@@ -89,6 +93,8 @@ export default function TableSettings({ widget, columns, rows }: SettingsProps) 
           {missing.length > 0 && <div className="mt-1.5"><AddButtonLike label={t('designer.remove_missing', { count: missing.length })} onClick={() => show(visible.filter(c => columns.includes(c)))} /></div>}
         </Row>
       </Section>
+      {/* A renamed column stays open */}
+      {editing && <FieldEditor widget={widget} preview={preview} editing={{ field: editing }} onClose={saved => { setEditing(null); if (saved) setOpen(saved) }} />}
 
       <Section id="table-look" title={t('designer.section_table')} defaultOpen>
         <Row label={t('designer.table_density')} stacked>
@@ -141,7 +147,9 @@ const AddButtonLike = ({ label, onClick }: { label: string; onClick: () => void 
 )
 
 /** Look of the cells of one column, the format of its numbers and its total */
-function ColumnSettings({ column, calculated, cc, set }: { column: string; calculated: boolean; cc: Config; set: (patch: Config) => void }) {
+function ColumnSettings({ column, field, cc, set, onEdit }: {
+  column: string; field: CalculatedField | undefined; cc: Config; set: (patch: Config) => void; onEdit: ((field: CalculatedField) => void) | undefined
+}) {
   const { t } = useTranslation()
   const formatter = (cc.columnFormatters as Record<string, Formatter> | undefined)?.[column]
   const format = (cc.columnNumberFormats as Record<string, NumberFormat> | undefined)?.[column]
@@ -156,6 +164,17 @@ function ColumnSettings({ column, calculated, cc, set }: { column: string; calcu
 
   return (
     <div className="px-2.5 pt-2 pb-3 space-y-2 border-t border-surface-200 dark:border-dark-surface-100">
+      {field && (
+        <Row label={t('formula.formula')} stacked>
+          <button
+            type="button" disabled={!onEdit} onClick={() => onEdit?.(field)} title={`${t('common.edit')}\n${field.formula}`} aria-label={`${t('common.edit')}: ${t('formula.formula')}, ${column}`}
+            className="group w-full flex items-start gap-2 px-2 py-1.5 text-left rounded-lg border border-surface-300 dark:border-dark-surface-200 hover:border-brand-400 dark:hover:border-brand-500 disabled:opacity-60"
+          >
+            <span dir="ltr" className="flex-1 min-w-0 line-clamp-3 break-words rtl:text-right font-mono text-[11px] leading-4 text-slate-700 dark:text-slate-200">{field.formula}</span>
+            <Pencil className="w-3.5 h-3.5 mt-px shrink-0 text-slate-400 group-hover:text-brand-600 dark:group-hover:text-brand-400" />
+          </button>
+        </Row>
+      )}
       <Row label={t('designer.data_label_decimals')}>
         <NumberField value={num(format?.decimals)} placeholder={t('designer.kpi_decimals_placeholder')} onChange={v => setFormat({ decimals: digits(v) })} />
       </Row>
@@ -204,7 +223,7 @@ function ColumnSettings({ column, calculated, cc, set }: { column: string; calcu
           <Select
             label={t('designer.total')} value={str((cc.totalsPerColumn as Config | undefined)?.[column], '')}
             onChange={v => set({ totalsPerColumn: withColumn(cc.totalsPerColumn, column, v || undefined) })}
-            choices={[{ value: '', label: t('designer.totals.same') }, ...(calculated ? ['FORMULA' as const, ...TOTALS] : TOTALS).map(v => ({ value: v as string, label: t(`designer.totals.${v.toLowerCase()}`) }))]}
+            choices={[{ value: '', label: t('designer.totals.same') }, ...(field ? ['FORMULA' as const, ...TOTALS] : TOTALS).map(v => ({ value: v as string, label: t(`designer.totals.${v.toLowerCase()}`) }))]}
           />
         </Row>
       )}

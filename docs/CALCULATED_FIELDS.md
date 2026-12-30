@@ -13,6 +13,9 @@ and alerts use such a column in the same way as a column of the query.
    functions; a click inserts the name, and with a part of the formula selected a function is put around it.
 4. Save the field and choose it where the settings of the widget ask for a column.
 
+To change a formula, press the field in the same section. In a table the formula is also the first setting of its column in
+the **Columns** section.
+
 A field can use other fields of the same widget. When a field is renamed, the formulas and the settings that use it follow.
 **From another widget** copies the fields of another widget of the report.
 

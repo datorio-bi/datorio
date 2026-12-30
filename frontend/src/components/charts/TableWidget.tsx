@@ -174,7 +174,7 @@ function renderCellContent(
     // (linear-gradient). Here we just emit the right-aligned number with
     // tabular-nums so values line up cleanly across rows.
     return (
-      <span className="tabular-nums">
+      <span className="tabular-nums" dir={num === null ? undefined : 'ltr'}>
         {num === null ? text : nf ? formatColumnNumber(num, nf) : num.toLocaleString(formatLocale)}
       </span>
     )
@@ -182,7 +182,9 @@ function renderCellContent(
 
   // Default / heatmap text (style is applied via renderCellStyle).
   const plain = toFiniteNumber(rawValue)
-  return nf && plain !== null ? formatColumnNumber(plain, nf) : text
+  if (plain === null) return text
+  // The minus stays before the number in a right-to-left interface
+  return <span dir="ltr">{nf ? formatColumnNumber(plain, nf) : text}</span>
 }
 
 /** The total of a column as text, '' for a column without numbers */
@@ -523,7 +525,7 @@ export default function TableWidget({
               <tr>
                 {visibleCols.map((col, i) => (
                   <td key={col} className={`${cellPad} whitespace-nowrap font-semibold text-slate-800 dark:text-slate-200${numberFormats[col] ? ' text-end tabular-nums' : ''}`}>
-                    {totals[i] || (i === 0 && totals[i] !== null ? t('common.total') : '')}
+                    {totals[i] ? <span dir="ltr">{totals[i]}</span> : i === 0 && totals[i] !== null ? t('common.total') : ''}
                   </td>
                 ))}
               </tr>
