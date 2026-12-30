@@ -1,26 +1,8 @@
 import api from './client'
 import type {
-  CalcField, CalcFieldCreateRequest, CalcFieldUpdateRequest,
   DataAlert, AlertCreateRequest, AlertUpdateRequest, AlertCheckResult, AlertEvent,
   BookmarkItem, BookmarkCreateRequest, BookmarkUpdateRequest, Schedule,
 } from '@/types'
-
-export const calcFieldApi = {
-  create: (data: CalcFieldCreateRequest) =>
-    api.post<CalcField>('/calculated-fields', data).then(r => r.data),
-
-  getById: (id: number) =>
-    api.get<CalcField>(`/calculated-fields/${id}`).then(r => r.data),
-
-  listForReport: (reportId: number) =>
-    api.get<CalcField[]>(`/calculated-fields/report/${reportId}`).then(r => r.data),
-
-  update: (id: number, data: CalcFieldUpdateRequest) =>
-    api.put<CalcField>(`/calculated-fields/${id}`, data).then(r => r.data),
-
-  delete: (id: number) =>
-    api.delete(`/calculated-fields/${id}`),
-}
 
 export const alertApi = {
   create: (data: AlertCreateRequest) =>

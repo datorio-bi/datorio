@@ -30,6 +30,7 @@ class ReportRenderService(
     private val layerRepo: ChartLayerRepository,
     private val savedQueryService: SavedQueryService,
     private val scriptService: ScriptService,
+    private val calculatedFields: CalculatedFieldService,
     private val snapshotRepo: ReportSnapshotRepository,
     private val objectMapper: ObjectMapper,
     private val liveDataService: LiveDataService,
@@ -69,7 +70,7 @@ class ReportRenderService(
                 report, resolveParameters(report, request.parameters), widgets,
                 layers.filter { it.queryId != null || (it.datasourceId != null && !it.rawSql.isNullOrBlank()) }.groupBy { it.widgetId }
             )
-        }!!
+        }
         val report = plan.report
         val resolvedParams = plan.parameters
         val renderedWidgets = plan.widgets.map { widget ->
@@ -208,9 +209,9 @@ class ReportRenderService(
 
         return try {
             val params = mapParams(widget.paramMapping, reportParams)
-            val data = runQuery(widget.queryId, widget.datasourceId, widget.rawSql, params, username, useCache)
+            val result = runQuery(widget.queryId, widget.datasourceId, widget.rawSql, params, username, useCache)
             rendered.copy(
-                data = data?.let { transformed(widget, it, params, username) },
+                data = result?.let { calculatedFields.addTo(transformed(widget, it.data, params, username), widget.chartConfig, it.types, params) },
                 layerData = layers.associate { it.id to layerData(it, params, username, useCache) }.ifEmpty { null }
             )
         } catch (e: Exception) {
@@ -227,7 +228,7 @@ class ReportRenderService(
     }
 
     private fun layerData(layer: ChartLayer, widgetParams: Map<String, Any?>, username: String, useCache: Boolean): WidgetData = try {
-        runQuery(layer.queryId, layer.datasourceId, layer.rawSql, mapParams(layer.paramMapping, widgetParams), username, useCache)!!
+        runQuery(layer.queryId, layer.datasourceId, layer.rawSql, mapParams(layer.paramMapping, widgetParams), username, useCache)!!.data
     } catch (e: Exception) {
         // Without one of its series the chart would look complete
         throw IllegalStateException("${layer.label?.ifBlank { null } ?: layer.name}: ${e.message}", e)
@@ -247,10 +248,13 @@ class ReportRenderService(
         return reportParams + mapping.filterValues { it in reportParams }.mapValues { reportParams[it.value] }
     }
 
+    /** Rows and the types of their columns as the database names them */
+    private class TypedData(val data: WidgetData, val types: Map<String, String>)
+
     /** The rows of a saved query or, without one, of the own SQL; null when neither is set. */
     private fun runQuery(
         queryId: Long?, datasourceId: Long?, sql: String?, params: Map<String, Any?>, username: String, useCache: Boolean
-    ): WidgetData? {
+    ): TypedData? {
         val startMs = System.currentTimeMillis()
         val result = when {
             queryId != null -> savedQueryService.executeSavedQuery(
@@ -263,10 +267,11 @@ class ReportRenderService(
             )
             else -> return null
         }
-        return WidgetData(
+        val data = WidgetData(
             columns = result.columns.map { it.name }, rows = result.rows, rowCount = result.rowCount,
             executionMs = System.currentTimeMillis() - startMs, truncated = result.truncated
         )
+        return TypedData(data, result.columns.associate { it.name to it.type })
     }
 
     private fun toSnapshotResponse(s: ReportSnapshot) = SnapshotResponse(

@@ -215,6 +215,13 @@ function columnTotal(
   }
 }
 
+/** The total of a calculated field: its formula over the totals of the other columns */
+function formulaTotal(value: string | null | undefined, nf: ColumnNumberFormat | undefined): string {
+  const num = toFiniteNumber(value)
+  if (num === null) return value ?? ''
+  return nf ? formatColumnNumber(num, nf) : num.toLocaleString(formatLocale, { maximumFractionDigits: 2 })
+}
+
 /** Numbers by size, text by the alphabet with numbers inside it by size, numbers before text */
 function compareCells(a: unknown, b: unknown): number {
   const x = toNumber(a), y = toNumber(b)
@@ -348,9 +355,10 @@ export default function TableWidget({
     const common = (config.totalsAggregation as string) || 'SUM'
     return visibleCols.map(col => {
       const own = perColumn[col]
+      if (own === 'FORMULA') return formulaTotal(data.fieldTotals?.[col], numberFormats[col])
       return own === 'NONE' || !own && common === 'NONE' ? null : columnTotal(allRows, col, own || common, !!own, numberFormats[col])
     })
-  }, [showTotals, config.totalsPerColumn, config.totalsAggregation, visibleCols, allRows, numberFormats])
+  }, [showTotals, config.totalsPerColumn, config.totalsAggregation, visibleCols, allRows, data.fieldTotals, numberFormats])
 
   const hasRows = allRows.length > 0
   // Auto-calculate page size based on container height

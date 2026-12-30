@@ -20,13 +20,16 @@ export function designerParameterValues(parameters: ParameterLike[]): Record<str
   return values
 }
 
+/** The same values also under the names that the widget gives to them, for its script and its formulas */
+export function widgetParameterValues(parameters: ParameterLike[], mapping: Record<string, string> = {}): Record<string, unknown> {
+  const all = designerParameterValues(parameters)
+  return { ...all, ...Object.fromEntries(Object.entries(mapping).flatMap(([name, source]) => source in all ? [[name, all[source]]] : [])) }
+}
+
 /** Values for the parameters of one query: the mapping of the widget first, null for a name without a filter */
 export function queryParameterValues(
   sql: string, parameters: ParameterLike[], mapping: Record<string, string> = {},
 ): Record<string, unknown> {
-  const all = designerParameterValues(parameters)
-  return Object.fromEntries(extractSqlParams(sql).map(name => {
-    const source = mapping[name]
-    return [name, (source !== undefined && source in all ? all[source] : all[name]) ?? null]
-  }))
+  const all = widgetParameterValues(parameters, mapping)
+  return Object.fromEntries(extractSqlParams(sql).map(name => [name, all[name] ?? null]))
 }

@@ -41,7 +41,7 @@ class ReportRenderServiceTest {
         liveDataService = mock()
         val txManager: PlatformTransactionManager = mock()
         whenever(txManager.getTransaction(anyOrNull())).thenReturn(mock<TransactionStatus>())
-        renderService = ReportRenderService(reportRepo, widgetRepo, layerRepo, queries, scripts, mock(), jacksonObjectMapper(),
+        renderService = ReportRenderService(reportRepo, widgetRepo, layerRepo, queries, scripts, CalculatedFieldService(jacksonObjectMapper()), mock(), jacksonObjectMapper(),
             liveDataService, AppMetrics(SimpleMeterRegistry()), txManager)
     }
 
@@ -85,6 +85,22 @@ class ReportRenderServiceTest {
         val widget = renderService.renderReport(1L, RenderReportRequest(widgetIds = listOf(21L)), "user").widgets.single()
         assertEquals("plan: no table", widget.error)
         assertNull(widget.data)
+    }
+
+    @Test
+    fun `calculated fields are the last columns of the widget and an error in one is an error of the widget`() {
+        chart.isVisible = true
+        chart.chartConfig = """{"calculatedFields": [{"name": "double", "formula": "[v] * 2"}, {"name": "late", "formula": "[v] > :limit"}]}"""
+        answer("SELECT main", 4)
+        fun render() = renderService.renderReport(1L, RenderReportRequest(mapOf("limit" to "3"), listOf(21L)), "user").widgets.single()
+
+        val data = render().data!!
+        assertEquals(listOf("v", "double", "late"), data.columns)
+        assertEquals(mapOf("v" to 4, "double" to "8", "late" to "true"), data.rows.single())
+        assertEquals("8", data.fieldTotals!!["double"])
+
+        chart.chartConfig = """{"calculatedFields": [{"name": "a", "formula": "[b]"}, {"name": "b", "formula": "[w] + 1"}]}"""
+        assertEquals("Calculated field 'b': the data has no column [w]", render().error)
     }
 
     @Test

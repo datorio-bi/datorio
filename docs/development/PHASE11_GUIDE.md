@@ -226,6 +226,10 @@ Add after it:
 
 ### Calculated Fields
 
+> **Note:** replaced since then. The fields are kept in the settings of their widget and calculated by the server, see
+> [Calculated fields](../CALCULATED_FIELDS.md). The endpoints below and the files of this phase that served them are gone; the
+> table `dl_calculated_field` of `V7__advanced_features.sql` stays and is not used.
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/api/calculated-fields` | Create field |

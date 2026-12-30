@@ -178,7 +178,9 @@ data class WidgetData(
     val rowCount: Int,
     val executionMs: Long,
     // true when the query returned more rows than the widget limit and the rest were dropped
-    val truncated: Boolean = false
+    val truncated: Boolean = false,
+    // Totals of the calculated fields by their formulas
+    val fieldTotals: Map<String, String?>? = null
 )
 
 // ═══════════════════════════════════════════════

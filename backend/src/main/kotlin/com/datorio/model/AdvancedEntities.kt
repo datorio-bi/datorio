@@ -5,50 +5,6 @@ import org.hibernate.annotations.ColumnTransformer
 import java.time.Instant
 
 // ─────────────────────────────────────────────
-//  Calculated Field
-// ─────────────────────────────────────────────
-
-enum class ResultType { NUMBER, STRING, DATE, BOOLEAN }
-
-@Entity
-@Table(name = "dl_calculated_field")
-class CalculatedField(
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    val id: Long = 0,
-
-    @Column(name = "report_id", nullable = false)
-    var reportId: Long,
-
-    @Column(nullable = false, length = 200)
-    var name: String,
-
-    @Column(length = 300)
-    var label: String? = null,
-
-    @Column(nullable = false, columnDefinition = "text")
-    var expression: String,
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "result_type", nullable = false, length = 30)
-    var resultType: ResultType = ResultType.NUMBER,
-
-    @Column(name = "format_pattern", length = 100)
-    var formatPattern: String? = null,
-
-    @Column(name = "sort_order", nullable = false)
-    var sortOrder: Int = 0,
-
-    @Column(name = "is_active", nullable = false)
-    var isActive: Boolean = true,
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    val createdAt: Instant = Instant.now(),
-
-    @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant = Instant.now()
-)
-
-// ─────────────────────────────────────────────
 //  Data Alert
 // ─────────────────────────────────────────────
 

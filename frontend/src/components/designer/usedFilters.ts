@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { queryApi } from '@/api/queries'
+import { calculatedFieldsOf, filtersIn } from '@/components/formula/formulaText'
 import { extractSqlParams } from '@/components/sql/sqlText'
 import { rangeNames } from '@/utils/reportParams'
 import type { ChartLayerItem } from '@/types'
@@ -33,7 +34,7 @@ export const sqlOf = (w: Pick<DataSource, 'queryId' | 'datasourceId' | 'rawSql'>
 const layerSql = (l: ChartLayerItem, texts: Texts) =>
   sqlOf({ queryId: l.queryId ?? null, datasourceId: l.datasourceId ?? null, rawSql: l.rawSql ?? '' }, texts)
 
-/** Report parameters a widget needs: those in its SQL and in the queries of its series, or those a job button sends */
+/** Report parameters a widget needs: those in its SQL, in its formulas and in the queries of its series, or those a job button sends */
 export function neededParams(w: DesignerWidget, parameters: DesignerParameter[], texts: Texts, layers: ChartLayerItem[] = []): string[] {
   if (w.widgetType === 'BUTTON') {
     if (w.chartConfig.buttonType !== 'RUN_JOB') return []
@@ -41,7 +42,10 @@ export function neededParams(w: DesignerWidget, parameters: DesignerParameter[],
     const sent = list(w.chartConfig.jobParams)
     return [...new Set([...(sent.length > 0 ? sent : parameters.map(p => p.name.trim())), ...list(w.chartConfig.requiredParams)])]
   }
-  return [...new Set([sqlOf(w, texts), ...layers.map(l => layerSql(l, texts))].flatMap(extractSqlParams))]
+  return [...new Set([
+    ...[sqlOf(w, texts), ...layers.map(l => layerSql(l, texts))].flatMap(extractSqlParams),
+    ...calculatedFieldsOf(w.chartConfig).flatMap(f => filtersIn(f.formula)),
+  ])]
 }
 
 /** The filter that gives the value of :name; both ends of a period belong to one filter */
