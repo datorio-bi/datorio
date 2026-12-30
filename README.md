@@ -44,6 +44,7 @@ An import source describes how a file lands in a PostgreSQL or ClickHouse table:
 **Reports and dashboards**
 - Drag-and-drop report designer on Apache ECharts: bar, line, area, pie, scatter, funnel, gauge, heatmap, radar, sankey, treemap, boxplot, candlestick, waterfall, KPI cards and tables
 - SQL editor with a table and column browser, completion, formatting, parameter values, a run of the selected text and a history of runs; the same editor opens from every widget
+- Calculated fields: a new column of a widget by a formula such as `[sales] / SUM([sales] BY [region])`, with 62 functions, an editor that completes names and shows the result while you type, and totals by the formula; see [Calculated fields](docs/CALCULATED_FIELDS.md)
 - Parameter panel with required fields and collapsible groups; a filter is linked to the `:parameters` of the widgets that use it, its choices are a list or a query
 - Actions on a click, set up in the designer: filter or highlight other widgets, open another report with the clicked value, show details in place of the chart
 - Several series on one chart, each with its own query when needed, tabs and accordions, buttons that navigate, show or hide widgets, filter, export, open a URL or run a job; reports also show overlays, annotations, rich tooltips and visibility rules created through the API or a report import
@@ -77,6 +78,10 @@ The report designer with the property panel of a chart:
 The SQL editor of a widget with the tables of the data source, the values of the report parameters and the result:
 
 ![The SQL editor: the tables and columns on the left, the query with highlighting, the parameter values and the rows of the result](docs/images/sql-editor.png)
+
+A calculated field of a table: the formula, the functions and the result on the rows of the query:
+
+![The formula editor: the name and the formula of the field, the list of functions and the calculated values with their total](docs/images/formula-editor.png)
 
 ## Quick start
 

@@ -93,6 +93,8 @@ export interface WidgetData {
   rowCount: number; executionMs: number
   // the query returned more rows than the widget limit
   truncated?: boolean
+  // totals of the calculated fields by their formulas
+  fieldTotals?: Record<string, string | null>
 }
 
 // ── Dashboard ──
@@ -272,38 +274,6 @@ export interface EmbedToken {
   isActive: boolean
   allowedDomains: string | null
   createdAt: string
-}
-
-// ── Calculated Fields ──
-export interface CalcField {
-  id: number
-  reportId: number
-  name: string
-  label: string | null
-  expression: string
-  resultType: 'NUMBER' | 'STRING' | 'DATE' | 'BOOLEAN'
-  formatPattern: string | null
-  sortOrder: number
-  isActive: boolean
-  createdAt: string
-  updatedAt: string
-}
-
-export interface CalcFieldCreateRequest {
-  reportId: number
-  name: string
-  label?: string
-  expression: string
-  resultType?: CalcField['resultType']
-  formatPattern?: string
-}
-
-export interface CalcFieldUpdateRequest {
-  name?: string
-  label?: string
-  expression?: string
-  resultType?: CalcField['resultType']
-  isActive?: boolean
 }
 
 // ── Data Alerts ──

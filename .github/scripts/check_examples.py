@@ -7,9 +7,10 @@
    widget a drill-replace shows returns rows for the first value of the chart it replaces.
 
 With the argument "datorio" it checks the application after examples/load_examples.py instead: the
-report list loads, the three example reports render without widget errors, what the ClickHouse JDBC
-driver gives Datorio is what it gave before (see check_clickhouse_driver), and the button of the
-Airflow job example starts the DAG through Datorio and the run succeeds.
+report list loads, the three example reports render without widget errors, the calculated field of the
+Regions table is there, what the ClickHouse JDBC driver gives Datorio is what it gave before (see
+check_clickhouse_driver), and the button of the Airflow job example starts the DAG through Datorio and
+the run succeeds.
 """
 import base64
 import datetime
@@ -164,6 +165,11 @@ def check_datorio():
             if w['widgetType'] in ('CHART', 'TABLE', 'KPI'):
                 assert w.get('data') and w['data']['rowCount'] > 0, f'{name} / {title} has no rows'
         print(f'{name}: {len(result["widgets"])} widgets rendered')
+        if name == 'Sales overview':
+            regions = next(w for w in result['widgets'] if w.get('title') == 'Regions')['data']
+            shares = [float(r['Share, %']) for r in regions['rows']]
+            print('calculated shares of the regions', shares)
+            assert regions['columns'][-1] == 'Share, %' and abs(sum(shares) - 100) < 1e-6, regions
 
     check_clickhouse_driver(auth)
 

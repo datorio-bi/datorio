@@ -8,9 +8,10 @@ import SearchSelect from '@/components/common/SearchSelect'
 import { useDesignerStore } from '@/store/useDesignerStore'
 import type { QueryResult, SavedQueryListItem, ScriptSummary } from '@/types'
 import { hasData, hasOwnSql, type DesignerWidget } from '../model'
-import { previewKey, scriptOf, usePreviews, type Preview } from '../previewStore'
+import { scriptOf, usePreviews, type Preview } from '../previewStore'
 import { Row, Section, Segmented, Select } from '../ui'
 import { sqlOf, useQueryTexts } from '../usedFilters'
+import CalculatedFields from './CalculatedFields'
 import { suggestedFields } from './chartFields'
 import SqlSource, { PreviewState } from './SqlSource'
 
@@ -45,34 +46,37 @@ export default function DataSettings({ widget, preview }: { widget: DesignerWidg
     const suggested = result && !script ? suggestedFields(widget.widgetType, widget.chartConfig, columns, result.rows) : {}
     updateWidget(widget.id, { rawSql, datasourceId: id, queryId: null, ...(Object.keys(suggested).length > 0 ? { chartConfig: { ...widget.chartConfig, ...suggested } } : {}) })
     const next = useDesignerStore.getState().widgets.find(w => w.id === widget.id)
-    if (result && !script && next && hasOwnSql(next)) usePreviews.getState().put(widget.id, previewKey(next, rawSql, useDesignerStore.getState().parameters), result)
+    if (result && !script && next && hasOwnSql(next)) usePreviews.getState().put(next, rawSql, useDesignerStore.getState().parameters, result)
     setSource('sql')
   }
 
   return (
-    <Section id="data" title={t('designer.section_source')} defaultOpen>
-      <Row label={t('designer.data_source')} stacked unlabelled>
-        <Segmented
-          label={t('designer.data_source')} value={source} onChange={setSource}
-          choices={[{ value: 'sql', label: t('designer.own_sql') }, { value: 'query', label: t('designer.saved_query') }]}
-        />
-      </Row>
-      {source === 'query' && (
-        <SearchSelect
-          value={hasOwnSql(widget) ? null : widget.queryId} loading={!queries} emptyText={error ?? undefined} placeholder={t('designer.choose_query')} ariaLabel={t('designer.saved_query')} className="h-8 py-0 text-[13px]"
-          options={(queries ?? []).map(q => ({ value: q.id, label: q.name, hint: q.datasourceName }))} onChange={id => void chooseQuery(id)}
-        />
-      )}
-      {(source === 'sql' || (widget.queryId && !hasOwnSql(widget))) && (
-        <SqlSource
-          title={widget.title || t(`widgets.type.${widget.widgetType.toLowerCase()}`)} sql={sql} datasourceId={datasourceId}
-          action={t(widget.queryId && !hasOwnSql(widget) ? 'designer.edit_as_own_sql' : 'designer.open_sql_editor')} onApply={apply}
-        />
-      )}
-      {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
-      {hasData(widget) && <TransformScript widget={widget} />}
-      {hasData(widget) && <PreviewState source={widget} preview={preview} />}
-    </Section>
+    <>
+      <Section id="data" title={t('designer.section_source')} defaultOpen>
+        <Row label={t('designer.data_source')} stacked unlabelled>
+          <Segmented
+            label={t('designer.data_source')} value={source} onChange={setSource}
+            choices={[{ value: 'sql', label: t('designer.own_sql') }, { value: 'query', label: t('designer.saved_query') }]}
+          />
+        </Row>
+        {source === 'query' && (
+          <SearchSelect
+            value={hasOwnSql(widget) ? null : widget.queryId} loading={!queries} emptyText={error ?? undefined} placeholder={t('designer.choose_query')} ariaLabel={t('designer.saved_query')} className="h-8 py-0 text-[13px]"
+            options={(queries ?? []).map(q => ({ value: q.id, label: q.name, hint: q.datasourceName }))} onChange={id => void chooseQuery(id)}
+          />
+        )}
+        {(source === 'sql' || (widget.queryId && !hasOwnSql(widget))) && (
+          <SqlSource
+            title={widget.title || t(`widgets.type.${widget.widgetType.toLowerCase()}`)} sql={sql} datasourceId={datasourceId}
+            action={t(widget.queryId && !hasOwnSql(widget) ? 'designer.edit_as_own_sql' : 'designer.open_sql_editor')} onApply={apply}
+          />
+        )}
+        {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+        {hasData(widget) && <TransformScript widget={widget} />}
+        {hasData(widget) && <PreviewState source={widget} preview={preview} />}
+      </Section>
+      {hasData(widget) && <CalculatedFields widget={widget} preview={preview} />}
+    </>
   )
 }
 

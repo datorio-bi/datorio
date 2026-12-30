@@ -154,7 +154,7 @@
 - [x] Embedding API (iframe with token auth)
 
 ### Phase 11 — Advanced Features ✅
-- [x] Calculated fields: stored through the API, not applied to reports yet
+- [x] Calculated fields: columns of a widget by a formula, with an editor in the designer
 - [x] Data alerts (threshold → notification)
 - [x] Dashboard filters (global cross-filtering)
 - [x] Bookmarks (saved filter states)

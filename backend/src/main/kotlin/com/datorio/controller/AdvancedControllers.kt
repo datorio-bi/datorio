@@ -12,42 +12,17 @@ import org.springframework.web.bind.annotation.*
 //  Calculated Fields
 // ═══════════════════════════════════════════════
 
+/** Calculated fields are kept in the settings of their widget; this is what the editor of formulas asks */
 @RestController
 @RequestMapping("/calculated-fields")
-class CalculatedFieldController(
-    private val calcService: CalculatedFieldService,
-    private val reportAccess: ReportAccess
-) {
+@PreAuthorize("hasAnyAuthority('REPORT_CREATE', 'REPORT_EDIT')")
+class CalculatedFieldController(private val calculatedFields: CalculatedFieldService) {
 
-    @PostMapping
-    @PreAuthorize("hasAuthority('REPORT_EDIT')")
-    fun create(@RequestBody request: CalcFieldCreateRequest): ResponseEntity<CalcFieldResponse> {
-        return ResponseEntity.status(HttpStatus.CREATED).body(calcService.create(request))
-    }
+    @GetMapping("/functions")
+    fun functions(): List<FormulaFunctionDto> = calculatedFields.functions()
 
-    @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun getById(@PathVariable id: Long, auth: Authentication): CalcFieldResponse =
-        calcService.getById(id).also { reportAccess.requireOpen(it.reportId, auth) }
-
-    @GetMapping("/report/{reportId}")
-    @PreAuthorize("hasAuthority('REPORT_VIEW')")
-    fun listForReport(@PathVariable reportId: Long, auth: Authentication): List<CalcFieldResponse> {
-        reportAccess.requireOpen(reportId, auth)
-        return calcService.listForReport(reportId)
-    }
-
-    @PutMapping("/{id}")
-    @PreAuthorize("hasAuthority('REPORT_EDIT')")
-    fun update(@PathVariable id: Long, @RequestBody request: CalcFieldUpdateRequest): CalcFieldResponse =
-        calcService.update(id, request)
-
-    @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('REPORT_EDIT')")
-    fun delete(@PathVariable id: Long): ResponseEntity<Void> {
-        calcService.delete(id)
-        return ResponseEntity.noContent().build()
-    }
+    @PostMapping("/evaluate")
+    fun evaluate(@RequestBody request: EvaluateFieldsRequest): List<EvaluatedField> = calculatedFields.evaluate(request)
 }
 
 // ═══════════════════════════════════════════════

@@ -6,11 +6,6 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 
-interface CalculatedFieldRepository : JpaRepository<CalculatedField, Long> {
-    fun findByReportIdAndIsActiveTrueOrderBySortOrder(reportId: Long): List<CalculatedField>
-    fun findByReportIdOrderBySortOrder(reportId: Long): List<CalculatedField>
-}
-
 interface DataAlertRepository : JpaRepository<DataAlert, Long> {
     fun findByReportId(reportId: Long): List<DataAlert>
     fun findByIsActiveTrue(): List<DataAlert>

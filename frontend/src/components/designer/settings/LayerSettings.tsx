@@ -6,7 +6,7 @@ import Floating from '@/components/common/Floating'
 import { useDesignerStore } from '@/store/useDesignerStore'
 import type { ChartLayerItem, QueryResult } from '@/types'
 import { hasData, hasOwnSql, layerSource, type DesignerWidget } from '../model'
-import { previewKey, usePreview, usePreviews } from '../previewStore'
+import { usePreview, usePreviews } from '../previewStore'
 import { ColorButton, ColumnSelect, Row, Section, Segmented, SortableList, Toggle, control, iconButton } from '../ui'
 import { sqlOf, useQueryTexts } from '../usedFilters'
 import { seriesColor, newLayer } from './chartFields'
@@ -166,7 +166,7 @@ function OwnQuery({ widget, layer, category, patch }: { widget: DesignerWidget; 
     }
     patch(next)
     const query = layerSource(widget, { ...layer, ...next })
-    if (result && hasOwnSql(query)) usePreviews.getState().put(query.id, previewKey(query, rawSql, parameters), result)
+    if (result && hasOwnSql(query)) usePreviews.getState().put(query, rawSql, parameters, result)
   }
 
   return (

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, Eye, EyeOff, X } from 'lucide-react'
+import { ChevronDown, Eye, EyeOff, SquareFunction, X } from 'lucide-react'
 import clsx from 'clsx'
+import { calculatedFieldsOf } from '@/components/formula/formulaText'
 import { useDesignerStore } from '@/store/useDesignerStore'
 import {
   AddButton, ColorButton, ColorStops, ColumnSelect, NumberField, Row, Section, Segmented, Select, SortableList, Toggle, ValueColors, iconButton,
@@ -39,6 +40,7 @@ export default function TableSettings({ widget, columns, rows }: SettingsProps) 
   const show = (next: string[]) => set({ visibleColumns: next.length === columns.length && next.every((c, i) => c === columns[i]) ? undefined : next })
   const missing = visible.filter(c => columns.length > 0 && !columns.includes(c))
   const colorBy = str(cc.rowColorBy) || undefined
+  const calculated = new Set(calculatedFieldsOf(cc).map(f => f.name))
 
   return (
     <>
@@ -68,6 +70,7 @@ export default function TableSettings({ widget, columns, rows }: SettingsProps) 
                     <button type="button" onClick={() => setOpen(open === column ? null : column)} aria-expanded={open === column} className="flex-1 min-w-0 flex items-center gap-1.5 py-1.5 pl-1 text-left">
                       <span title={missing.includes(column) ? t('designer.column_missing') : column} className={clsx('flex-1 min-w-0 truncate text-[13px]',
                         missing.includes(column) ? 'text-red-600 dark:text-red-400' : shown ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400 dark:text-slate-500 line-through')}>{column}</span>
+                      {calculated.has(column) && <span title={t('formula.field')} className="shrink-0"><SquareFunction className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" /></span>}
                       {formatted && <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-brand-500" title={t('designer.column_formatted')} />}
                       <ChevronDown className={clsx('w-4 h-4 shrink-0 text-slate-400 transition-transform', open !== column && '-rotate-90')} />
                     </button>
@@ -78,7 +81,7 @@ export default function TableSettings({ widget, columns, rows }: SettingsProps) 
                       {shown ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
                     </button>
                   </div>
-                  {open === column && <ColumnSettings column={column} cc={cc} set={set} />}
+                  {open === column && <ColumnSettings column={column} calculated={calculated.has(column)} cc={cc} set={set} />}
                 </div>
               )
             }}
@@ -138,7 +141,7 @@ const AddButtonLike = ({ label, onClick }: { label: string; onClick: () => void 
 )
 
 /** Look of the cells of one column, the format of its numbers and its total */
-function ColumnSettings({ column, cc, set }: { column: string; cc: Config; set: (patch: Config) => void }) {
+function ColumnSettings({ column, calculated, cc, set }: { column: string; calculated: boolean; cc: Config; set: (patch: Config) => void }) {
   const { t } = useTranslation()
   const formatter = (cc.columnFormatters as Record<string, Formatter> | undefined)?.[column]
   const format = (cc.columnNumberFormats as Record<string, NumberFormat> | undefined)?.[column]
@@ -201,7 +204,7 @@ function ColumnSettings({ column, cc, set }: { column: string; cc: Config; set: 
           <Select
             label={t('designer.total')} value={str((cc.totalsPerColumn as Config | undefined)?.[column], '')}
             onChange={v => set({ totalsPerColumn: withColumn(cc.totalsPerColumn, column, v || undefined) })}
-            choices={[{ value: '', label: t('designer.totals.same') }, ...TOTALS.map(v => ({ value: v as string, label: t(`designer.totals.${v.toLowerCase()}`) }))]}
+            choices={[{ value: '', label: t('designer.totals.same') }, ...(calculated ? ['FORMULA' as const, ...TOTALS] : TOTALS).map(v => ({ value: v as string, label: t(`designer.totals.${v.toLowerCase()}`) }))]}
           />
         </Row>
       )}

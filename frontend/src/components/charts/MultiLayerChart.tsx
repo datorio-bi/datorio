@@ -906,7 +906,7 @@ export default function MultiLayerChart({
           // X axis since X carries the values now.
           // The last value label is centred on the right edge and was cut, so it ends at its tick;
           // without showMaxLabel ECharts drops it as overlapping instead of the label before it
-          const valueAxis = { ...yAxis[0], axisLabel: { ...(yAxis[0]?.axisLabel || {}), alignMaxLabel: 'right', showMaxLabel: true } }
+          const valueAxis = { ...yAxis[0], axisLabel: { ...(yAxis[0]?.axisLabel || {}), alignMaxLabel: 'right', showMaxLabel: true, hideOverlap: true } }
           return { xAxis: valueAxis, yAxis: categoryAxis }
         }
         return { xAxis: categoryAxis, yAxis }

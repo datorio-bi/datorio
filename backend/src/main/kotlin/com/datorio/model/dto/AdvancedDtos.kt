@@ -7,39 +7,32 @@ import java.time.Instant
 //  Calculated Field DTOs
 // ═══════════════════════════════════════════════
 
-data class CalcFieldCreateRequest(
-    val reportId: Long,
-    val name: String,
-    val label: String? = null,
-    val expression: String,
-    val resultType: ResultType = ResultType.NUMBER,
-    val formatPattern: String? = null,
-    val sortOrder: Int = 0
+data class CalculatedFieldDto(val name: String = "", val formula: String = "")
+
+data class FormulaColumnDto(val name: String, val type: String? = null)
+
+/** Rows of a table and the fields to calculate for them; the designer sends only the columns that the formulas name */
+data class EvaluateFieldsRequest(
+    val columns: List<FormulaColumnDto>,
+    val rows: List<List<Any?>>,
+    val fields: List<CalculatedFieldDto>,
+    /** Values of the filters; a formula may name only these */
+    val parameters: Map<String, Any?> = emptyMap()
 )
 
-data class CalcFieldUpdateRequest(
-    val name: String? = null,
-    val label: String? = null,
-    val expression: String? = null,
-    val resultType: ResultType? = null,
-    val formatPattern: String? = null,
-    val isActive: Boolean? = null,
-    val sortOrder: Int? = null
+data class EvaluatedField(
+    val name: String,
+    /** Values by row; null when the formula has an error */
+    val values: List<String?>?,
+    val total: String?,
+    val additive: Boolean,
+    val notes: List<FormulaNoteDto>,
+    val error: FormulaErrorDto?
 )
 
-data class CalcFieldResponse(
-    val id: Long,
-    val reportId: Long,
-    val name: String,
-    val label: String?,
-    val expression: String,
-    val resultType: ResultType,
-    val formatPattern: String?,
-    val sortOrder: Int,
-    val isActive: Boolean,
-    val createdAt: Instant,
-    val updatedAt: Instant
-)
+data class FormulaNoteDto(val code: String, val sample: String, val count: Int)
+data class FormulaErrorDto(val code: String, val message: String, val args: Map<String, String>, val from: Int, val to: Int)
+data class FormulaFunctionDto(val name: String, val group: String, val signature: String, val example: String)
 
 // ═══════════════════════════════════════════════
 //  Data Alert DTOs

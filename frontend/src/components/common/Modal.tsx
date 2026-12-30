@@ -55,7 +55,8 @@ export default function Modal({ title, description, onClose, size = 'md', footer
     }
 
     const onKey = (e: KeyboardEvent) => {
-      if (openDialogs[openDialogs.length - 1] !== id) return
+      // An open list of an editor inside the dialog takes Escape and Tab first
+      if (e.defaultPrevented || openDialogs[openDialogs.length - 1] !== id) return
       if (e.key === 'Escape') {
         e.preventDefault()
         void requestCloseRef.current()
